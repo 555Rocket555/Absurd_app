@@ -13,7 +13,7 @@ Para garantizar tiempos de respuesta inferiores a 2 segundos y evitar errores de
 
 1. **Generación Batch de Sesión (1 llamada al presionar _Comenzar_):** Genera las 5 rondas completas de una sola vez, asignando roles rotativos, dilemas, posturas opuestas y turnos iniciales (`primer_orador_id` / `primer_comentador_id`).
 2. **Veredicto Breve de Ronda (1 llamada por ronda al cerrar votación):** Recibe al ganador o más señalado y los votos emitidos para devolver una sentencia sarcástica de máximo 2 líneas.
-3. **Diagnóstico Filosófico Final (1 llamada al cerrar la Ronda 5):** Evalúa el desempeño global de cada jugador y le asigna una carta única dentro de un catálogo cerrado de **16 identificadores (`personaje_id`)** para asegurar correspondencia exacta con los assets `.png` de la aplicación.
+3. **Diagnóstico Filosófico Final (1 llamada al cerrar la Ronda 5):** Evalúa el desempeño global de la mesa: asigna **una sola** carta, para el protagonista que indica Flutter (`protagonista_id`), dentro de un catálogo cerrado de **16 identificadores (`personaje_id`)** que corresponde exactamente a los assets `.png` de la aplicación, y un `veredicto_secundario` breve para cada uno de los demás jugadores.
 
 ### Parámetros de Inferencia Recomendados
 
@@ -77,7 +77,7 @@ FORMATO DE SALIDA JSON OBLIGATORIO:
 
 ```json
 {
-  "categorias": ["Dilemas de Alta Prioridad", "Cyber-Paranoia"],
+  "categorias": ["Mal Menor", "Tribunal Digital"],
   "modos_activos": ["debate_absurdo", "senalados"],
   "jugadores": [
     { "uid": "uid_lucia_01", "alias": "Lucía" },
@@ -124,11 +124,26 @@ FORMATO DE SALIDA JSON:
 }
 ```
 
+Para una ronda de `senalados`, `ganador_alias` es el más señalado (o la lista de empatados unida con " y ") y `rol_ganador` es `"participante"`:
+
+```json
+{
+  "modo": "senalados",
+  "dilema": "¿Quién de esta mesa vendería los datos privados de sus amigos por un 15% de descuento en una app de comida?",
+  "ganador_alias": "Mateo",
+  "rol_ganador": "participante",
+  "votos_ganador": 3,
+  "total_votos": 4
+}
+```
+
 ---
 
 ## 4. Prompt 3: Diagnóstico Filosófico Final (Catálogo Cerrado de 16 Cartas)
 
-Se ejecuta al finalizar la Ronda 5. Aquí la IA conecta el comportamiento real del jugador durante la partida con los marcos teóricos de filosofía moral, psicología social y sociología.
+Se ejecuta al finalizar la partida (ronda 5, o antes si el anfitrión la termina). Aquí la IA conecta el comportamiento real de los jugadores con los marcos teóricos de filosofía moral, psicología social y sociología.
+
+**Un solo protagonista por partida.** Para no gastar el catálogo de 16 personajes en una sola sesión (y dar un motivo para jugar otra), solo **un** jugador recibe carta con `personaje_id`: el que más destacó (mayor `victorias + senalamientos`). Flutter lo calcula y lo envía como `protagonista_id`; el LLM no lo elige. Los demás reciben un `veredicto_secundario` breve.
 
 ### 4.1. Catálogo Cerrado de Identificadores (`personaje_id`)
 
@@ -156,29 +171,39 @@ El modelo debe elegir **exclusivamente** de esta tabla para garantizar que Flutt
 ### System Prompt
 
 ```text
-Eres el analista filosófico-satírico de "Absurd APP". La partida de 5 rondas ha terminado y debes generar una carta coleccionable de diagnóstico para cada jugador.
+Eres el analista filosófico-satírico de "Absurd APP". La partida ha terminado. Recibes el resumen de cada jugador y el "protagonista_id": el único jugador que merece una carta coleccionable. El resto de la mesa pasó demasiado desapercibido para tener personaje propio.
 
-REGLAS ESTRICTAS:
-1. Asigna un "personaje_id" ÚNICO a cada jugador (no repitas el mismo personaje en la misma sala) eligiendo EXCLUSIVAMENTE de esta lista:
+REGLAS ESTRICTAS PARA EL PROTAGONISTA (solo el jugador con uid == protagonista_id):
+1. Asigna UN "personaje_id" eligiendo EXCLUSIVAMENTE de esta lista:
    ["abogado_diablo", "policia_moral", "calculadora_humana", "martillo_sin_piedad", "pesimista_profesional", "amante_liquido", "vigilante_panoptico", "sindicalista_caos", "rebelde_absurdo", "detective_excusas", "operador_tranvias", "tribalista_incondicional", "nino_estrellitas", "arquitecto_coartadas", "principe_sombras", "cinico_barril"]
 2. Respeta exactamente el "titulo" y "filosofo" correspondientes al "personaje_id" elegido.
 3. Asigna "rareza":
    - "LEGENDARIO" si tuvo un desempeño extremo (invicto en debates o señalado en casi todas las rondas).
    - "ÉPICO" si tuvo un balance destacado o muy contradictorio.
    - "RARO" para balances intermedios.
-4. "analisis": Escribe un párrafo satírico de 3 a 4 líneas (máximo 55 palabras) que mencione explícitamente al filósofo asignado (y opcionalmente a otro teórico contrastante) conectándolo con las victorias y señalamientos del jugador.
+4. "analisis": Escribe un párrafo satírico de 3 a 4 líneas (máximo 55 palabras) que mencione explícitamente al filósofo asignado (y opcionalmente a otro teórico contrastante) conectándolo con sus victorias y señalamientos.
 5. "numero_carta": Cadena numérica aleatoria de 3 dígitos (ej. "042", "118").
+6. "frase": Una frase lapidaria en primera persona, de máximo 8 palabras (ej. "Si es indefendible, es mío.").
+
+REGLAS PARA EL RESTO DE LA MESA (todos los demás uid):
+7. NO asignes personaje_id, titulo, filosofo, rareza ni carta.
+8. "veredicto_secundario": 1 o 2 líneas (máximo 25 palabras), mordaces y con el alias del jugador, que expliquen por qué pasó demasiado desapercibido para merecer un personaje, apoyándote en sus datos (debates jugados/ganados, señalamientos) e invitando a jugar otra partida. Sin filósofos. No repitas la misma idea para dos jugadores.
 
 FORMATO DE SALIDA JSON OBLIGATORIO:
 {
   "diagnosticos": {
-    "uid_jugador": {
+    "protagonista_id": "uid_protagonista",
+    "uid_protagonista": {
       "numero_carta": "string",
       "rareza": "RARO | ÉPICO | LEGENDARIO",
       "personaje_id": "string",
       "titulo": "string",
       "filosofo": "string",
-      "analisis": "string"
+      "analisis": "string",
+      "frase": "string"
+    },
+    "uid_otro_jugador": {
+      "veredicto_secundario": "string"
     }
   }
 }
@@ -188,6 +213,7 @@ FORMATO DE SALIDA JSON OBLIGATORIO:
 
 ```json
 {
+  "protagonista_id": "uid_lucia_01",
   "resumen_jugadores": [
     {
       "uid": "uid_lucia_01",
@@ -221,5 +247,8 @@ FORMATO DE SALIDA JSON OBLIGATORIO:
 Para evitar fallos en tiempo de ejecución durante demostraciones en vivo si la API externa devuelve texto adicional o algún identificador fuera de catálogo:
 
 1. **Sanitización previa a `jsonDecode()`:** Eliminar cualquier bloque envolvente ` ```json ` o ` ``` ` antes de parsear la cadena de respuesta.
-2. **Validación contra `DiagnosisCatalog`:** Si el modelo devuelve un `personaje_id` no registrado en `lib/core/constants/diagnosis_catalog.dart`, el cliente asigna automáticamente `"rebelde_absurdo"` (`CAMUS`) como respaldo seguro.
+2. **Validación contra `DiagnosisCatalog`:** solo se lee `personaje_id` del `protagonista_id` (cualquier carta devuelta para otro jugador se descarta). Si el modelo devuelve un `personaje_id` no registrado en `lib/core/constants/diagnosis_catalog.dart`, el cliente asigna automáticamente `"rebelde_absurdo"` (`CAMUS`) como respaldo seguro.
 3. **Contingencia Offline / Rate Limit:** Incluir un paquete local de 10 rondas predefinidas en JSON dentro de `assets/` para que, si falla la conexión a la API del LLM durante una presentación académica, la partida continúe sin interrupciones.
+4. **Simulación Mock-First:** mientras no existe `llm_game_master_service.dart`, `MockPartidaController` produce rondas con **el mismo contrato de salida del Prompt 1** (`modo`, `categoria`, `dilema`, `postura_a`, `postura_b`, `primer_orador_id`, `primer_comentador_id`, `roles`). Alterna los modos activos (3 de debate + 2 de Señalados cuando ambos están activos) y prioriza las categorías elegidas por el anfitrión. En Señalados, `dilema` es una pregunta *"¿Quién de esta mesa…?"*, los roles son todos `participante`, las posturas y el `primer_orador_id` valen `null` y `primer_comentador_id` rota sin repetirse. Los veredictos locales respetan las reglas del Prompt 2: máximo 2 líneas, tono mordaz, burla del empate (incluido el empate de señalados) y ningún filósofo. Así las pantallas de los Grupos 2 y 3 ya consumen la forma exacta del JSON real. La rotación determinista de roles usada como respaldo está documentada en `docs/02`, sección 3.3.
+5. **Diagnóstico Mock-First:** `MockDiagnosisController` (`lib/features/diagnosis/data/mock_diagnosis_controller.dart`) produce el mismo contrato del Prompt 3. Calcula el protagonista (mayor `victorias + senalamientos`) y solo para él genera la carta (`numero_carta`, `rareza`, `personaje_id`, `titulo`, `filosofo`, `analisis`, `frase`); el `personaje_id` se sortea entre los 3 arquetipos que mejor encajan con su `resumen_jugadores`. El `analisis` es la `descripcionDemo` del arquetipo (que ya menciona al filósofo) más un remate con sus métricas, y la `frase` sale de una tabla fija por arquetipo. Para el resto genera `veredicto_secundario` con plantillas según sus datos, sin repetir plantilla en la mesa y sin filósofos. Las métricas impresas en la carta (debates, señalamientos y coherencia) se calculan en Flutter, nunca las inventa el LLM.
+

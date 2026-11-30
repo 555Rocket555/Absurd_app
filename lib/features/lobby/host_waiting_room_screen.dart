@@ -6,6 +6,7 @@ import '../../core/widgets/brutalist_button.dart';
 import '../../core/widgets/brutalist_card.dart';
 import '../../core/widgets/exit_confirm_dialog.dart';
 import '../../core/widgets/players_lobby_card.dart';
+import '../game_router/room_state_router.dart';
 import 'data/mock_lobby_controller.dart';
 
 class HostWaitingRoomScreen extends StatelessWidget {
@@ -177,15 +178,13 @@ class HostWaitingRoomScreen extends StatelessWidget {
                           : 'Esperando jugadores (mín. 3)',
                       onPressed: canStart
                           ? () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  backgroundColor: AppColors.obsidian,
-                                  content: Text(
-                                    '¡Lobby verificado! Listo para conectar Grupo 2 (Debate Absurdo).',
-                                    style: TextStyle(
-                                      color: AppColors.cream,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                              // Última navegación imperativa permitida: a partir
+                              // de aquí RoomStateRouter cambia de pantalla
+                              // reaccionando a estado/fase_actual.
+                              Navigator.of(context).pushReplacement(
+                                MaterialPageRoute(
+                                  builder: (_) => RoomStateRouter(
+                                    lobbyController: controller,
                                   ),
                                 ),
                               );

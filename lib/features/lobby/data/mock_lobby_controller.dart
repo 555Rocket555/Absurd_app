@@ -2,17 +2,23 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/constants/game_categories.dart';
+import '../../../core/constants/player_avatar_colors.dart';
+
 class MockPlayer {
   final String uid;
   final String alias;
   final bool esHost;
-  final String avatarId;
+
+  /// Índice en `PlayerAvatarColors.paleta` (`/jugadores/{uid}/avatar_color_index`).
+  /// Único por sala: lo dibuja `PlayerAvatarIcon`.
+  final int avatarColorIndex;
 
   const MockPlayer({
     required this.uid,
     required this.alias,
     required this.esHost,
-    required this.avatarId,
+    required this.avatarColorIndex,
   });
 }
 
@@ -20,44 +26,35 @@ class MockLobbyController extends ChangeNotifier {
   String pin = '4827';
   String nombreSala = '';
   bool esHost = true;
-  List<String> categorias = ['Dilemas de Alta Prioridad'];
+  List<String> categorias = [GameCategories.porDefecto];
   Set<String> modosActivos = {'debate_absurdo', 'senalados'};
   int tiempoDebateSeg = 120;
   List<MockPlayer> jugadores = [];
-
-  static const List<String> availableCategories = [
-    'Dilemas de Alta Prioridad',
-    'Fricciones Cotidianas',
-    'Caos Urbano',
-    'Cyber-Paranoia',
-    'Defensa de lo Indefendible',
-    'Aleatoriedad Absoluta',
-  ];
 
   static const List<MockPlayer> _botPool = [
     MockPlayer(
       uid: 'uid_mateo_02',
       alias: 'Mateo',
       esHost: false,
-      avatarId: 'martillo_sin_piedad',
+      avatarColorIndex: 1,
     ),
     MockPlayer(
       uid: 'uid_sofi_03',
       alias: 'Sofi',
       esHost: false,
-      avatarId: 'detective_excusas',
+      avatarColorIndex: 2,
     ),
     MockPlayer(
       uid: 'uid_diego_04',
       alias: 'Diego',
       esHost: false,
-      avatarId: 'rebelde_absurdo',
+      avatarColorIndex: 3,
     ),
     MockPlayer(
       uid: 'uid_valeria_05',
       alias: 'Valeria',
       esHost: false,
-      avatarId: 'principe_sombras',
+      avatarColorIndex: 4,
     ),
   ];
 
@@ -79,7 +76,7 @@ class MockLobbyController extends ChangeNotifier {
         uid: 'uid_host_01',
         alias: hostAlias.trim(),
         esHost: true,
-        avatarId: 'policia_moral',
+        avatarColorIndex: 0,
       ),
     ];
     notifyListeners();
@@ -92,7 +89,7 @@ class MockLobbyController extends ChangeNotifier {
     pin = pinIngresado;
     nombreSala = 'Noche de Viernes';
     esHost = false;
-    categorias = ['Dilemas de Alta Prioridad', 'Cyber-Paranoia'];
+    categorias = ['Mal Menor', 'Tribunal Digital'];
     modosActivos = {'debate_absurdo', 'senalados'};
     tiempoDebateSeg = 120;
     jugadores = [
@@ -100,19 +97,19 @@ class MockLobbyController extends ChangeNotifier {
         uid: 'uid_lucia_01',
         alias: 'Lucía',
         esHost: true,
-        avatarId: 'policia_moral',
+        avatarColorIndex: 0,
       ),
       const MockPlayer(
         uid: 'uid_mateo_02',
         alias: 'Mateo',
         esHost: false,
-        avatarId: 'martillo_sin_piedad',
+        avatarColorIndex: 1,
       ),
       MockPlayer(
         uid: 'uid_local_player',
         alias: playerAlias.trim(),
         esHost: false,
-        avatarId: 'abogado_diablo',
+        avatarColorIndex: 2,
       ),
     ];
     notifyListeners();
@@ -132,7 +129,10 @@ class MockLobbyController extends ChangeNotifier {
         uid: 'uid_sim_${jugadores.length + 1}',
         alias: aliasFinal,
         esHost: false,
-        avatarId: candidate.avatarId,
+        // Color automático: el primero de la paleta que nadie use todavía.
+        avatarColorIndex: PlayerAvatarColors.siguienteLibre(
+          jugadores.map((j) => j.avatarColorIndex),
+        ),
       ),
     ];
     notifyListeners();

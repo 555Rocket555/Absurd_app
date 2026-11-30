@@ -1,0 +1,56 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Absurd APP is a Flutter (Dart) party game for people playing in the same room: a 5-round "social lab" where an LLM acts as Game Master. The code, identifiers, UI text and docs are in **Spanish**. Keep new code consistent with that (e.g. `crearSala`, `jugadores`, `modosActivos`).
+
+## Commands
+
+```bash
+flutter pub get                          # install dependencies
+flutter run                              # run on a connected device/emulator (or `-d linux` for quick UI checks)
+flutter analyze                          # lint (flutter_lints; platform dirs excluded in analysis_options.yaml)
+flutter test                             # all tests
+flutter test test/widget_test.dart       # single file
+flutter test --plain-name "AbsurdApp smoke test"   # single test by name
+```
+
+## Current state (important)
+
+The repo is a **scaffold built ahead of the implementation**, filled in through mock-first vertical slices. Implemented so far: the lobby (Group 1, `lib/features/lobby/`), Group 2 *Debate Absurdo* (`lib/features/debate/`), Group 3 *Señalados* (`lib/features/senalados/`), Group 4 *Diagnóstico* (`lib/features/diagnosis/`: `final_diagnosis_screen.dart`, `widgets/trading_card_widget.dart`, `data/mock_diagnosis_controller.dart`), `services/share_card_service.dart` (RepaintBoundary → PNG → `share_plus`), `shared_round/round_results_screen.dart`, `game_router/room_state_router.dart` and the shared widgets in `core/widgets/` (incl. `segmented_round_bar.dart`, `hold_to_reveal_card.dart`, `illustration_medallion.dart`, `dilema_card.dart`, `esperando_votos_card.dart`, `sello_seleccionado.dart`, `waiting_host_banner.dart`). Still **empty (0 bytes)**: all of `lib/models/`, plus `lib/services/firebase_room_service.dart` and `llm_game_master_service.dart`.
+
+- Firebase and the LLM client are **not yet dependencies** in `pubspec.yaml` (only `share_plus` and `path_provider` were added, for the card export). State lives in `ChangeNotifier` mocks whose fields mirror the Firebase schema: `MockLobbyController` (`config`/`jugadores`, created in `main.dart`) and `MockPartidaController` (`lib/features/game_router/data/mock_partida_controller.dart`; `estado`/`rondas`/`victorias`/`senalamientos` for both modes, created by `RoomStateRouter` from the lobby when the host presses *Comenzar Partida*). Mock controllers live in `lib/features/<module>/data/mock_<module>_controller.dart`; screens go directly in `lib/features/<module>/` (no `screens/` subfolder).
+- `RoomStateRouter` is currently a `ListenableBuilder` that picks the screen from (`modoRondaActual`, `faseActual`): debate `roles → debate → votacion → resultados`, señalados `votacion → discusion → resultados`, then `diagnostico` (see `docs/02` §3). It holds the single in-game `PopScope`. With both modes active, rounds alternate D, S, D, S, D. `diagnostico` mounts `FinalDiagnosisScreen` with a `MockDiagnosisController.desdePartida(...)` created once by the router; that screen has its own `PopScope`, and the router's handler does nothing in that phase to avoid a double dialog.
+- In the mock the local device is always the host; the guest waiting room never receives the game start.
+- **Living docs:** whenever screens, flows or data schemas change, update the matching `docs/0*.md` in the same change.
+
+## Target architecture (from `docs/`)
+
+The design docs are the spec. Read them before implementing a new area:
+- `docs/01_especificacion_pantallas.md`: the 15 screens, both functionally and visually.
+- `docs/02_esquema_firebase_fsm.md`: the Realtime Database JSON tree and the state machine.
+- `docs/03_prompts_game_master.md`: LLM prompts and their strict JSON output contracts.
+- `docs/04_justificacion_hci.md`: HCI rationale.
+
+Key points:
+- **No backend server.** Each room is an isolated Firebase Realtime Database tree at `/salas/{pin}` (4-digit PIN as key), with the nodes `config`, `estado`, `jugadores`, `rondas/{1..5}` and `diagnosticos`.
+- **The state machine drives navigation.** `room_state_router.dart` is meant to be a root `StreamBuilder` on `/salas/{pin}/estado` (`fase_actual`, `ronda_actual`, `modo_ronda_actual`, `tiempo_inicio_fase`) that picks which screen to show.
+- **Batch preload.** When the host presses *Comenzar*, a single LLM call generates all 5 rounds, and they are written at once to `/rondas`.
+- **Timers are not written every second.** The host writes only `tiempo_inicio_fase` (Unix ms). Each device computes the time left locally as `tiempo_debate_seg - floor((now - tiempo_inicio_fase)/1000)`.
+- **Blind votes.** Each player writes only to `/rondas/{n}/votos/{own_uid}`, which avoids race conditions.
+- **LLM (`llm_game_master_service.dart`).** The recommended provider is Groq (`llama-3.3-70b-versatile`) with OpenRouter as fallback, always with `response_format: json_object` and temperature 0.85. There are three call types: session batch, per-round verdict and final diagnosis. The prompts must **not** mention philosophers or academic terms during rounds; philosophy only appears in the final diagnosis.
+- **Final diagnosis.** Only **one protagonist per game** (highest debates won + señalamientos) gets a trading card, mapped to one of a **closed set of 16 `personaje_id`s**; everyone else gets a short `veredicto_secundario`. The ID set is defined in `lib/core/constants/diagnosis_catalog.dart`. Each ID maps to `assets/images/personajes/<id>.png`. The LLM prompt, the catalog and the asset filenames must stay in sync.
+- **Game modes.** `debate_absurdo` assigns the roles defensor/detractor/publico and uses a Hold-to-Reveal privacy overlay. `senalados` assigns the role participante for all players, followed by a blind vote.
+
+## Team conventions (from README)
+
+- **No manual `Navigator.push` in active-game screens** (`features/debate/`, `features/senalados/`, `features/shared_round/`). Phase transitions must happen reactively, from changes to `/salas/{pin}/estado`. Imperative navigation is only acceptable in the lobby, before the game starts.
+- **Every screen with active room state must use `PopScope(canPop: false)`.** It intercepts the system back gesture/button, confirms with `exit_confirm_dialog.dart`, and runs the Firebase cleanup. The lobby waiting rooms already follow this pattern.
+- **Color restriction.** Use only `AppColors` (`lavender #BCBDF0`, `obsidian #1D1D1F`, `cream #FAF5F0`). No other colors, no gradients and no blurred shadows. The visual style is neobrutalist: thick borders and solid offset shadows. Reuse `BrutalistCard` and `BrutalistButton` rather than restyling by hand; their shadows are a `Stack` + offset `Positioned.fill`, **never `BoxShadow`**.
+- **Player avatars** are vector `PlayerAvatarIcon`s (`lib/core/widgets/player_avatar_icon.dart`) colored by `avatarColorIndex` (`/jugadores/{uid}/avatar_color_index`, unique per room). The 8 colors of `PlayerAvatarColors` (`lib/core/constants/player_avatar_colors.dart`) are the only exception to the `AppColors` rule, and only as the avatar's fill.
+- **Illustrations** are black-ink PNGs; on `Obsidian` surfaces always mount them in a `Lavender` medallion (`IllustrationMedallion`).
+- **Asset folders are strictly separated.** `assets/images/pensadores/` (14 thinker portraits, catalogued in `lib/core/constants/thinker_avatars.dart`) is for categories and every lobby/in-game illustration (no longer player avatars). `assets/images/personajes/` is **only** for the 16 diagnosis cards (`DiagnosisCatalog`, `FinalDiagnosisScreen`, `TradingCardWidget`). A test in `test/debate_flow_test.dart` enforces this.
+- Home-screen modal texts ("Acerca de este juego", "Desarrolladores") live in `lib/core/constants/app_info_content.dart`.
+- Work happens on feature branches (`feat/backend-ia`, `feat/lobby-diagnosis`, `feat/gameplay-modes`) and is merged into `main` through PRs.

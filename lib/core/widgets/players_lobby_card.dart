@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../features/lobby/data/mock_lobby_controller.dart';
 import '../constants/app_colors.dart';
-import '../constants/diagnosis_catalog.dart';
 import 'brutalist_card.dart';
+import 'player_avatar_icon.dart';
 
 class PlayersLobbyCard extends StatelessWidget {
   final List<MockPlayer> players;
@@ -89,8 +89,6 @@ class _PlayerPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final archetype = DiagnosisCatalog.getById(player.avatarId);
-
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -100,17 +98,7 @@ class _PlayerPill extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 38,
-            height: 38,
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: AppColors.cream,
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.obsidian, width: 2),
-            ),
-            child: Image.asset(archetype.assetPath, fit: BoxFit.contain),
-          ),
+          PlayerAvatarIcon(colorIndex: player.avatarColorIndex, size: 38),
           const SizedBox(width: 12),
           Expanded(
             child: Text(

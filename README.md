@@ -27,6 +27,8 @@ Absurd App nace para contrarrestar el efecto de la tecnología sobre las interac
 
 - **Cliente Móvil (Frontend):** Desarrollado en **Flutter (Dart)**
 
+- **Exportación de cartas:** `RepaintBoundary` → PNG (`share_card_service.dart`), con `path_provider` para el archivo temporal y `share_plus` para la hoja nativa de compartir.
+
 - **Sincronización de Estado (Backend):** **Firebase Realtime Database**.
 
 - **Motor Narrativo (LLM):** Integración con API de Modelos de Lenguaje (LLM) con validación estricta de esquema JSON para generar dilemas contextuales, emitir veredictos de ronda y clasificar a cada jugador dentro de un catálogo cerrado de 16 arquetipos filosóficos.
@@ -37,7 +39,7 @@ Absurd App nace para contrarrestar el efecto de la tecnología sobre las interac
 
 1. **Modo A — Debate Absurdo (Flujo Bifurcado):** El sistema divide a la sala en _Defensor_, _Detractor_ y _Público_. Los debatientes reciben posturas radicalmente opuestas que deben sostener a muerte.
    Durante la discusión oral, la pantalla entra en modo de bloqueo cromático (_Obsidian_) con una capa interactiva _Hold-to-Reveal_ que oculta las instrucciones a simple vista y solo las revela mientras el propietario mantiene el dedo presionado sobre su dispositivo.
-2. **Modo B — Señalados (Flujo Lineal):** Todo el grupo enfrenta simultáneamente un dilema relacional o ético. Tras el debate presencial, cada jugador emite un voto ciego para señalar al integrante de la mesa que mejor encaja en la premisa.
+2. **Modo B — Señalados (Flujo Lineal):** Todo el grupo enfrenta simultáneamente un dilema relacional o ético. Cada jugador emite primero un voto ciego (sin poder votarse a sí mismo) para señalar al integrante de la mesa que mejor encaja en la premisa. Después se revela al más señalado, la app sortea quién explica su voto primero y empieza la discusión presencial.
 3. **Cierre y Diagnóstico:** Al completar las cinco rondas, el sistema cruza el historial de victorias argumentativas contra los señalamientos recibidos para asignar un arquetipo satírico exportable en formato de imagen.
 
 ---
@@ -57,7 +59,8 @@ absurd_app/
 ├── assets/                                # Recursos estáticos declarados en pubspec.yaml
 │   ├── icons/                               # Íconos vectoriales simples en formato SVG
 │   └── images/                              # Ilustraciones editoriales PNG (3x) con canal alfa
-│       ├── personajes/                      # Retratos de los 16 arquetipos del diagnóstico final
+│       ├── pensadores/                      # 14 retratos de pensadores: categorías e ilustraciones de lobby/partida
+│       ├── personajes/                      # SOLO las 16 cartas del diagnóstico final
 │       └── ui/                              # Ilustraciones de interfaz (cabecera, temporizador Sísifo)
 │
 ├── lib/
@@ -66,7 +69,10 @@ absurd_app/
 │   ├── core/                              # Núcleo transversal de diseño, constantes y widgets base
 │   │   ├── constants/
 │   │   │   ├── app_colors.dart            # Paleta oficial (#BCBDF0, #1D1D1F, #FAF5F0)
-│   │   │   ├── game_categories.dart       # Catálogo de las 6 categorías temáticas de debate
+│   │   │   ├── game_categories.dart       # Catálogo de las 6 categorías temáticas (retratos de pensadores/)
+│   │   │   ├── thinker_avatars.dart       # Catálogo de los 14 pensadores (ilustraciones)
+│   │   │   ├── player_avatar_colors.dart  # Paleta de 8 colores EXCLUSIVA del fondo de PlayerAvatarIcon
+│   │   │   ├── app_info_content.dart      # Textos editables de "Acerca de este juego" y "Desarrolladores"
 │   │   │   └── diagnosis_catalog.dart     # Mapeo cerrado de los 16 personaje_id a assets y autores
 │   │   ├── theme/
 │   │   │   └── app_theme.dart             # Configuración tipográfica y estilos globales de bordes
@@ -74,7 +80,9 @@ absurd_app/
 │   │       ├── brutalist_card.dart        # Contenedor estándar con borde grueso y sombra sólida
 │   │       ├── brutalist_button.dart      # Botón tipo píldora en variantes Obsidian y Cream
 │   │       ├── segmented_round_bar.dart   # Indicador superior de progreso (5 bloques + modo activo)
-│   │       ├── hold_to_reveal_card.dart   # Capa de privacidad táctil (GestureDetector + Listener)
+│   │       ├── hold_to_reveal_card.dart   # Capa de privacidad táctil (Listener multi-puntero)
+│   │       ├── player_avatar_icon.dart    # Avatar vectorial del jugador (CustomPainter, color por jugador)
+│   │       ├── aparicion_animada.dart     # Entrada escalonada (AnimatedOpacity + AnimatedSlide)
 │   │       └── exit_confirm_dialog.dart   # Modales de confirmación para PopScope y cierre de sala
 │   │
 │   ├── models/                            # Estructuras de datos tipadas (serialización fromJson/toJson)
@@ -90,7 +98,9 @@ absurd_app/
 │   │
 │   └── features/                          # Módulos de interfaz divididos por flujo de usuario
 │       ├── game_router/
-│       │   └── room_state_router.dart     # StreamBuilder raíz que sincroniza pantallas según fase
+│       │   ├── data/
+│       │   │   └── mock_partida_controller.dart # Controlador simulado de la partida (ambos modos)
+│       │   └── room_state_router.dart     # Raíz que elige pantalla por (modo_ronda_actual, fase_actual)
 │       ├── lobby/                         # Grupo 1: Entrada, creación y salas de espera
 │       │   ├── home_screen.dart           # Pantalla principal (Crear Sala / Unirse a Sala)
 │       │   ├── host_setup_screen.dart     # Configuración de sala, categorías, modos y tiempo
@@ -98,23 +108,49 @@ absurd_app/
 │       │   ├── player_join_screen.dart    # Formulario de ingreso mediante PIN de 4 dígitos
 │       │   └── player_waiting_room_screen.dart  # Sala de espera del invitado con resumen de reglas
 │       ├── debate/                        # Grupo 2: Flujo bifurcado del modo Debate Absurdo
-│       │   ├── debate_intro_screen.dart   # Transición inicial y explicación breve del modo
-│       │   ├── debate_role_screen.dart    # Lectura privada de postura (Defensor/Detractor/Público)
-│       │   ├── debate_timer_screen.dart   # Cronómetro regresivo con capa oscura Hold-to-Reveal
+│       │   ├── widgets/
+│       │   │   └── debate_role_visuals.dart     # Título, instrucción e ilustración de cada rol
+│       │   ├── debate_role_screen.dart    # Modal de ayuda, dilema → rol → duelo escalonados y auto-inicio en 7 s
+│       │   ├── debate_timer_screen.dart   # Cronómetro con Hold-to-Reveal por rol (postura / dilema + consejos)
 │       │   └── debate_decision_screen.dart # Votación del público y pantalla de espera de debatientes
 │       ├── senalados/                     # Grupo 3: Flujo lineal del modo Señalados
-│       │   ├── senalados_intro_screen.dart      # Presentación rápida de ronda
-│       │   ├── senalados_situation_screen.dart  # Exposición pública del dilema y temporizador grupal
-│       │   └── senalados_voting_screen.dart     # Cuadrícula individual de votación ciega
+│       │   ├── senalados_voting_screen.dart     # Modal de ayuda, dilema → candidatos → botón escalonados y voto ciego
+│       │   └── senalados_discussion_screen.dart # Careo sin spoiler: VOTOS EMITIDOS, 13 s y consenso Listo
 │       ├── shared_round/                  # Vistas compartidas entre ambos modos de juego
-│       │   └── round_results_screen.dart  # Conteo de votos, veredicto IA y cierre tras ronda 3
+│       │   └── round_results_screen.dart  # Conteo de votos/señalamientos, veredicto IA y cierre tras ronda 5
 │       └── diagnosis/                     # Grupo 4: Resolución filosófica de la partida
-│           ├── final_diagnosis_screen.dart      # Carrusel PageView y controles de exportación
+│           ├── data/
+│           │   └── mock_diagnosis_controller.dart # Diagnóstico simulado: 1 protagonista con carta + veredictos breves
+│           ├── final_diagnosis_screen.dart      # Scroll vertical: carta protagonista, exportación y resto de la mesa
 │           └── widgets/
 │               └── trading_card_widget.dart     # Anatomía visual de la carta coleccionable
 │
 └── pubspec.yaml                           # Declaración de dependencias y rutas de assets
 ```
+
+---
+
+### Avatares de jugador (`PlayerAvatarIcon`)
+
+- Los jugadores no usan imágenes: `PlayerAvatarIcon` (`lib/core/widgets/player_avatar_icon.dart`) dibuja con `CustomPainter` un círculo con contorno `Obsidian` (2.5 px), relleno del color del jugador y un busto minimalista `Cream` delineado en `Obsidian` (2 px). Acepta `size` (24, 36, 48, 64…) y escala los trazos.
+- **Paleta exclusiva de avatares** (`PlayerAvatarColors`, `lib/core/constants/player_avatar_colors.dart`): rosa pastel `#F4A6C0`, amarillo cálido `#FFD166`, verde menta `#6BCB77`, coral `#FF7B54`, azul cielo `#74C0FC`, lavanda `#BCBDF0`, morado suave `#C792EA` y obsidiana `#1D1D1F`. Es la **única** excepción a la restricción cromática y solo vale para el relleno de `PlayerAvatarIcon`.
+- Cada jugador que entra recibe el primer índice libre (`avatarColorIndex`, único por sala), que se guarda en `/jugadores/{uid}/avatar_color_index`.
+
+### Flujo de Debate Absurdo (resumen)
+
+- **`DebateRoleScreen`:** al entrar se abre solo el modal de ayuda del modo, con la casilla **"No volver a mostrar"** (preferencia de sesión en `MockPartidaController.ocultarAyudaDebate`; el `?` manual sigue disponible). Al cerrarlo aparecen escalonados *El dilema* → 750 ms → *Tu rol* → 750 ms → *¿Quién abre el debate?* (el duelo resalta al primer orador a los 900 ms). Entonces el anfitrión ve **"Iniciar debate (7s)"**: cuenta regresiva de 7 s que avanza sola a `debate` al llegar a 0 (o antes, si se pulsa) y se pausa mientras el `?` está abierto. La postura **ya no** se muestra aquí.
+- **`DebateTimerScreen`:** todos los jugadores tienen la misma superficie Hold-to-Reveal expandida. Defensor/Detractor revelan su **postura secreta**; el Público revela el **dilema** y tres **consejos de jurado** fijos (*"Elige a quien argumenta mejor, no a quien tiene razón."*, *"Si alguien acapara más tiempo del debido, párenlo."*, *"Premia la creatividad para sostener lo indefendible."*).
+
+### Flujo de Señalados y cierre (resumen)
+
+- **`SenaladosVotingScreen`:** mismo onboarding que el debate: modal automático con *"No volver a mostrar"* (`ocultarAyudaSenalados`) y aparición escalonada dilema → 750 ms → candidatos → 750 ms → botón de voto.
+- **`SenaladosDiscussionScreen` (careo sin spoiler):** dilema arriba, bloque `VOTOS EMITIDOS` con *"¿Quieren justificar su voto?…"*, *"Este es el momento"* y el reloj **"Tienen 13s"**. Se revela en `RoundResultsScreen` cuando toda la mesa pulsa **"Listo para revelar (x de N listos)"** o cuando el reloj llega a 0 s.
+- **`FinalDiagnosisScreen`:** **1 protagonista por partida** (mayor debates ganados + señalamientos) recibe la carta coleccionable con personaje; el resto aparece en **"EL RESTO DE LA MESA"** con `SIN ARQUETIPO • PERFIL BAJO` y un comentario satírico breve.
+
+### Regla de assets
+
+- `assets/images/pensadores/`: 14 retratos en tinta negra (fondo transparente). Se usan para categorías, el fondo del Home y cualquier ilustración del lobby o la partida (incluido el pensador rotativo de *"EL PÚBLICO DELIBERA"*). **Ya no** son avatares de jugador.
+- `assets/images/personajes/`: reservada **exclusivamente** para las 16 cartas del diagnóstico final (`DiagnosisCatalog`, `FinalDiagnosisScreen`, `TradingCardWidget`).
 
 ---
 
@@ -161,4 +197,4 @@ Para evitar colisiones en el árbol de código durante el desarrollo paralelo, c
 
 - **Control de Navegación:** Ninguna pantalla de juego activo (`lib/features/debate/`, `lib/features/senalados/`, `lib/features/shared_round/`) debe utilizar `Navigator.push` manual. Toda transición entre fases ocurre exclusivamente reactiva a los cambios en `/salas/{pin}/estado`.
 - **Protección de Sesión:** Toda pantalla con estado activo en la base de datos debe implementar `PopScope` (`canPop: false`) para interceptar el gesto o botón físico de retroceso del sistema operativo y ejecutar la limpieza correspondiente en Firebase.
-- **Restricción Cromática:** Queda prohibido introducir colores fuera de `AppColors` (`#BCBDF0`, `#1D1D1F`, `#FAF5F0`), degradados o sombras difuminadas en los componentes de interfaz.
+- **Restricción Cromática:** Queda prohibido introducir colores fuera de `AppColors` (`#BCBDF0`, `#1D1D1F`, `#FAF5F0`), degradados o sombras difuminadas en los componentes de interfaz. Única excepción: los 8 colores de `PlayerAvatarColors`, solo como relleno de `PlayerAvatarIcon`.
