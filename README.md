@@ -93,7 +93,7 @@ absurd_app/
 │   │
 │   ├── services/                          # Capa de comunicación externa y lógica de negocio
 │   │   ├── firebase_room_service.dart       # Gestión de salas, validación de PIN, votos y limpieza
-│   │   ├── llm_game_master_service.dart     # Peticiones a la API del LLM y parseo de respuestas JSON
+│   │   ├── llm_game_master_service.dart     # Cliente Groq → OpenRouter → banco local (3 prompts, JSON validado)
 │   │   └── share_card_service.dart          # Renderizado de widget a PNG y hoja nativa de compartir
 │   │
 │   └── features/                          # Módulos de interfaz divididos por flujo de usuario
@@ -154,6 +154,27 @@ absurd_app/
 
 ---
 
+## Configuración de Prompts y Flujo del Game Master (IA)
+
+### Mapa de archivos
+
+| Ruta | Qué se configura |
+| :--- | :--------------- |
+| `lib/services/llm_game_master_service.dart` | System prompts de `generarRonda` (`promptRonda`), `generarVeredictoRonda` (`promptVeredicto`) y `generarDiagnosticoFinal` (`promptDiagnostico`); mapa operativo de las 6 temáticas (`tematicas`); ejemplos *few-shot* de cada modo dentro de `promptRonda`; perfiles conductuales de los personajes (`perfilesPersonaje`); parámetros del modelo (`temperatura`, `timeout`, `maxTokens`, modelos de Groq y OpenRouter); reglas de validación (`validarRonda`, límites `maxDilema`, `maxDilemaSenalados`, `maxPostura`, `maxVeredicto`, `maxDiagnostico`, `maxComentario`, filtro de filósofos y términos académicos) y banco local de respaldo (`_BancoLocal`). |
+| `lib/core/constants/diagnosis_catalog.dart` | Catálogo cerrado de los 16 `personaje_id` (`DiagnosisCatalog.characters`): título, filósofo, marco teórico, descripción de respaldo y ruta del PNG en `assets/images/personajes/<id>.png`. El prompt de diagnóstico construye su lista de IDs a partir de este mapa. |
+| `env.json` / `env.example.json` | `GROQ_API_KEY`, `GROQ_MODEL` (opcional; por defecto `openai/gpt-oss-120b`) y `OPENROUTER_API_KEY`. `env.json` está ignorado por git y se inyecta con `--dart-define-from-file=env.json`; `env.example.json` es la plantilla versionada, sin claves reales. |
+| `docs/03_prompts_game_master.md` | Documentación vigente de los prompts (copia literal), contratos JSON de entrada y salida, temáticas, reglas de validación y jerarquía de respaldo. |
+
+**Sincronización obligatoria.** Cualquier cambio manual en los prompts, en las temáticas o en los `personaje_id` debe reflejarse en el mismo cambio en `lib/core/constants/diagnosis_catalog.dart` y en `docs/03_prompts_game_master.md`. Un ID nuevo o renombrado también requiere su PNG en `assets/images/personajes/` y su entrada en `perfilesPersonaje`. Las pruebas de `test/llm_game_master_service_test.dart` fallan si el catálogo y `perfilesPersonaje` divergen, o si las temáticas no coinciden con `GameCategories`.
+
+### Qué hace la aplicación con las respuestas del modelo
+
+1. **Parseo, validación y respaldo en cascada.** Cada respuesta se limpia (sin cercas Markdown), se decodifica como JSON y se valida contra su contrato: campos obligatorios, longitud máxima, formato por modo (en Señalados, pregunta que empieza con *"¿Quién de esta mesa..."* o *"¿Quién de aquí..."*; en debate, afirmación con dos posturas distintas), dilemas no repetidos y ausencia de filósofos durante las rondas. Si la llamada o la validación fallan, se pasa al siguiente eslabón: `openai/gpt-oss-120b` → `openai/gpt-oss-20b` (solo ante `429` o `5xx`) → OpenRouter (`meta-llama/llama-3.3-70b-instruct:free`, si hay clave) → banco local. Los errores HTTP se registran con `debugPrint` junto con el cuerpo de la respuesta. Sin claves configuradas, el banco local responde de inmediato y el juego funciona offline.
+2. **Precarga e inyección en las rondas.** `MockPartidaController` pide el dilema de la ronda 1 al iniciar la partida y precarga en segundo plano el de cada ronda siguiente mientras se muestran los resultados, con una sola temática por ronda y el historial de dilemas ya jugados. `dilema`, `postura_defensor` y `postura_detractor` se inyectan en las pantallas de ronda (`DebateRoleScreen`, `DebateTimerScreen`, `DebateDecisionScreen`, `SenaladosVotingScreen`, `SenaladosDiscussionScreen`). Al cerrar cada votación se pide el `veredicto`, que se muestra en `RoundResultsScreen`. Si una respuesta no ha llegado cuando hace falta, `RoomStateRouter` muestra `CargaGameMasterScreen`.
+3. **Diagnóstico final.** Flutter calcula al protagonista (mayor debates ganados + señalamientos) antes de llamar al modelo y lo envía como `protagonista_id`; el modelo solo le asigna un `personaje_id`, redacta su diagnóstico y su frase lapidaria, y escribe los comentarios de los secundarios. `MockDiagnosisController` cruza el `personaje_id` con `DiagnosisCatalog` (un ID fuera de catálogo se reemplaza por `rebelde_absurdo`) para construir la carta coleccionable: título, filósofo, PNG, rareza, número de carta y métricas calculadas en Flutter. Los demás jugadores aparecen en *"EL RESTO DE LA MESA"* con su comentario breve; a quien el modelo omita se le asigna uno del banco local.
+
+---
+
 ## Requisitos Previos y Ejecución Local
 
 ### Requisitos del Entorno
@@ -178,15 +199,17 @@ absurd_app/
    flutter pub get
    ```
 
-3. **Verificar dispositivos disponibles:**
+3. **Configurar las claves del LLM (opcional):** copiar `env.example.json` a `env.json` (ignorado por git) y completar `GROQ_API_KEY` y, como respaldo, `OPENROUTER_API_KEY`. Sin claves, el Game Master usa su banco local y el juego funciona offline.
+
+4. **Verificar dispositivos disponibles:**
 
    ```bash
    flutter devices
    ```
 
-4. **Compilar y ejecutar en modo desarrollo:**
+5. **Compilar y ejecutar en modo desarrollo** (`.vscode/launch.json` ya incluye el argumento):
    ```bash
-   flutter run
+   flutter run --dart-define-from-file=env.json
    ```
 
 ---

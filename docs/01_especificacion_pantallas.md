@@ -169,6 +169,7 @@ Avatar vectorial del jugador dibujado con `CustomPainter` (sin imágenes): círc
 - `EsperandoVotosCard` (`esperando_votos_card.dart`): tarjeta `Obsidian` con un `visual` de 110 px (el `PlayerAvatarIcon` del propio jugador o el `PensadorRotativo` de los debatientes), título (`VOTO REGISTRADO` / `EL PÚBLICO DELIBERA`), mensaje y barra `VOTOS RECIBIDOS: x DE y`. Nunca muestra el sentido de los votos. La usan las dos votaciones.
 - `SelloSeleccionado` (`sello_seleccionado.dart`): sello `Lavender` rotado `✓ SELECCIONADO` (o `✓ SEÑALADO`) que se superpone con `Positioned` en el borde superior de la tarjeta elegida sin alterar su layout.
 - `EsperandoAnfitrionBanner` (`waiting_host_banner.dart`): píldora de contorno con indicador de carga para invitados mientras el anfitrión controla la transición.
+- `CargaGameMasterScreen` / `BarraCargaBrutalista` (`carga_game_master.dart`): espera breve mientras responde el LLM. Lienzo `Lavender`, `BrutalistCard` `Cream` con el título de la espera (*"EL GAME MASTER PREPARA LA RONDA N..."* o *"EL JURADO DELIBERA..."*) y una barra indeterminada: carril `Cream` con contorno `Obsidian` de 2.5 px y un bloque `Obsidian` que lo recorre de lado a lado. Sin degradados, sin sombras difuminadas y sin `CircularProgressIndicator`.
 
 ---
 
@@ -177,6 +178,7 @@ Avatar vectorial del jugador dibujado con `CustomPainter` (sin imágenes): círc
 Raíz de la partida activa. Llama a `iniciarPartida()` al montarse, elige la pantalla según el par **(`modo_ronda_actual`, `fase_actual`)** y monta un árbol nuevo para cada par `(ronda_actual, fase_actual)` (reinicia relojes, selecciones y animaciones). Contiene el `PopScope(canPop: false)` de las rondas, que cubre a todas las pantallas de juego porque comparten ruta:
 - Anfitrión → *"¿Terminar y cerrar la sala?"* · Invitado → *"¿Abandonar la partida?"*.
 - En `diagnostico` el router no actúa y cede el retroceso al `PopScope` propio de `FinalDiagnosisScreen` (Flutter avisa a todos los `PopScope` de la ruta, así se evita un doble diálogo).
+- Mientras `MockPartidaController.cargandoIa` es `true` (esperando el dilema de la ronda o el veredicto del LLM), el router monta `CargaGameMasterScreen` en lugar de la pantalla de la fase. El `PopScope` sigue activo. Sin API keys el banco local responde en el mismo frame y la carga no aparece.
 
 | `fase_actual` | `debate_absurdo` | `senalados` |
 | :------------ | :--------------- | :---------- |
@@ -287,21 +289,22 @@ Mantiene el suspenso: nadie sabe todavía quién fue el más señalado. Lienzo c
 
 ### Grupo 4 — Diagnóstico ✅ (`lib/features/diagnosis/`)
 
-Controlador simulado: `MockDiagnosisController` (`lib/features/diagnosis/data/mock_diagnosis_controller.dart`), construido con `desdePartida(partida)`. Sustituye al Prompt 3 con un esquema **1 protagonista + expedientes menores**, para no gastar el catálogo de 16 personajes en una sola partida y dar motivos para jugar otra:
-- **Protagonista (1 por partida):** el jugador con mayor **puntuación = debates ganados + señalamientos** (desempate: haber debatido más y, después, orden de entrada). Recibe la carta completa con un `personaje_id` del catálogo cerrado, sorteado entre los 3 arquetipos que mejor encajan con su partida (el mismo estilo de juego no siempre da la misma carta).
+Controlador: `MockDiagnosisController` (`lib/features/diagnosis/data/mock_diagnosis_controller.dart`), construido con `desdePartida(partida)`. Envía el `resumen_jugadores` al Prompt 3 de `LlmGameMasterService` (Groq → OpenRouter → banco local) con un esquema **1 protagonista + expedientes menores**, para no gastar el catálogo de 16 personajes en una sola partida y dar motivos para jugar otra:
+- **Protagonista (1 por partida):** el jugador con mayor **puntuación = debates ganados + señalamientos** (desempate: haber debatido más y, después, orden de entrada). Recibe la carta completa con un `personaje_id` del catálogo cerrado, elegido por el LLM (validado contra `DiagnosisCatalog`; fuera de catálogo → `rebelde_absurdo`). En el banco local se sortea entre los 3 arquetipos que mejor encajan con su partida (el mismo estilo de juego no siempre da la misma carta).
 - **El resto de la mesa:** `MockVeredictoSecundario` sin personaje: avatar, alias, etiqueta `SIN ARQUETIPO • PERFIL BAJO` y un comentario satírico de 1–2 líneas (`veredicto_secundario`) sobre por qué pasó desapercibido, que invita a jugar otra partida. No se repite la misma plantilla dentro de la mesa.
 
-Simula 1.2 s de latencia del LLM. Es la **única** sección de la app que usa `assets/images/personajes/`.
+La pantalla de carga dura como mínimo 1.2 s aunque la respuesta llegue antes. Es la **única** sección de la app que usa `assets/images/personajes/`.
 
 | Dato | Origen |
 | :--- | :----- |
 | `personaje_id`, `titulo`, `filosofo`, `marcoTeorico`, PNG (solo protagonista) | `DiagnosisCatalog` (catálogo cerrado de 16) |
-| `numero_carta`, `rareza`, `analisis`, `frase` (solo protagonista) | Prompt 3 (en el mock: plantillas; `analisis` = descripción del arquetipo + remate con sus métricas) |
-| `veredicto_secundario` (resto de la mesa) | Prompt 3 (en el mock: plantillas según debates jugados/ganados y señalamientos) |
+| `analisis`, `frase` (solo protagonista) | Prompt 3: `diagnostico` y `frase_lapidaria` (banco local: `analisis` = descripción del arquetipo + remate con sus métricas; frase fija por arquetipo) |
+| `numero_carta`, `rareza` (solo protagonista) | Calculados en Flutter (número aleatorio de 3 dígitos; rareza según la regla de `docs/03` §4.4) |
+| `veredicto_secundario` (resto de la mesa) | Prompt 3: `secundarios[].comentario` (banco local: plantillas según debates jugados/ganados y señalamientos; también rellena a quien el LLM omita) |
 | Debates `ganados/jugados`, `SEÑALADO` (rondas como más señalado), `COHERENCIA` % | Calculados en Flutter desde `/jugadores` y `/rondas/{n}/votos`. Coherencia = % de los votos del jugador que coincidieron con el veredicto final de la mesa (sin votos emitidos: valor neutro 40–60) |
 
 #### 4.1 `FinalDiagnosisScreen` (fase `diagnostico`) ✅
-1. **Carga:** mientras el Game Master "redacta", spinner `Obsidian` y *"EL GAME MASTER REDACTA LOS EXPEDIENTES..."*.
+1. **Carga:** mientras el Game Master "redacta" (Prompt 3, mínimo 1.2 s), `BarraCargaBrutalista` y *"EL GAME MASTER REDACTA LOS EXPEDIENTES..."*.
 2. **`SingleChildScrollView` vertical** (sin carrusel) con:
    1. **Cabecera:** `PARTIDA CONCLUIDA • N RONDAS` (5 normalmente; 3 o 4 si el anfitrión terminó antes) y titular **AUTOPSIA FILOSÓFICA** (30 px, `FittedBox`).
    2. Píldora `Obsidian` **`PROTAGONISTA DE LA PARTIDA`** + alias (con `(TÚ)` si es el jugador local).
@@ -368,6 +371,7 @@ absurd_app/
 │   │       ├── esperando_votos_card.dart  # Espera tras votar con avance x de y (ambos modos)
 │   │       ├── sello_seleccionado.dart    # Sello superpuesto "✓ SELECCIONADO / SEÑALADO"
 │   │       ├── exit_confirm_dialog.dart   # Modales de confirmación para PopScope y cierre de sala
+│   │       ├── carga_game_master.dart     # Pantalla y barra de carga brutalista mientras responde el LLM
 │   │       └── players_lobby_card.dart    # Tarjeta de jugadores conectados y cupos en sala
 │   │
 │   ├── models/                            # Estructuras de datos tipadas (serialización fromJson/toJson)
@@ -378,13 +382,13 @@ absurd_app/
 │   │
 │   ├── services/                          # Capa de comunicación externa y lógica de negocio
 │   │   ├── firebase_room_service.dart       # Gestión de salas, validación de PIN, votos y limpieza
-│   │   ├── llm_game_master_service.dart     # Peticiones a la API del LLM y parseo de respuestas JSON
+│   │   ├── llm_game_master_service.dart     # Cliente Groq → OpenRouter → banco local (3 prompts, JSON validado)
 │   │   └── share_card_service.dart          # Renderizado de widget a PNG y hoja nativa de compartir
 │   │
 │   └── features/                          # Módulos de interfaz divididos por flujo de usuario
 │       ├── game_router/
 │       │   ├── data/
-│       │   │   └── mock_partida_controller.dart # Controlador simulado de la partida: FSM de ambos modos, batch, bots
+│       │   │   └── mock_partida_controller.dart # Controlador simulado de la partida: FSM de ambos modos, Game Master, bots
 │       │   └── room_state_router.dart     # Raíz que elige pantalla por (modo_ronda_actual, fase_actual)
 │       ├── lobby/                         # Grupo 1: Entrada, creación y salas de espera
 │       │   ├── data/
@@ -441,13 +445,15 @@ absurd_app/
    flutter pub get
    ```
 
-3. **Verificar dispositivos disponibles:**
+3. **Configurar las claves del LLM (opcional):** copiar `env.example.json` a `env.json` (ignorado por git) y completar `GROQ_API_KEY` y, si se desea respaldo, `OPENROUTER_API_KEY`. Sin claves, el juego usa el banco local del Game Master.
+
+4. **Verificar dispositivos disponibles:**
 
    ```bash
    flutter devices
    ```
 
-4. **Compilar y ejecutar en modo desarrollo:**
+5. **Compilar y ejecutar en modo desarrollo** (la configuración de `.vscode/launch.json` ya incluye el argumento):
    ```bash
-   flutter run
+   flutter run --dart-define-from-file=env.json
    ```

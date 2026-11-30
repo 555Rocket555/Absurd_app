@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/constants/diagnosis_catalog.dart';
+import '../../../services/llm_game_master_service.dart';
 import '../../game_router/data/mock_partida_controller.dart';
 
 /// Métricas resumidas de la partida de un jugador (impresas en la carta).
@@ -86,10 +87,11 @@ class MockVeredictoSecundario {
   });
 }
 
-/// Controlador simulado del Grupo 4 (Diagnóstico Final).
+/// Controlador del Grupo 4 (Diagnóstico Final).
 ///
-/// Sustituye a la llamada del Prompt 3 de `llm_game_master_service.dart`.
-/// Para no gastar el catálogo de 16 personajes en una sola partida:
+/// Envía el `resumen_jugadores` al Prompt 3 de [LlmGameMasterService]
+/// (Groq → OpenRouter → banco local) y combina su respuesta con las métricas
+/// calculadas en Flutter (rareza, número de carta y coherencia). Para no gastar el catálogo de 16 personajes en una sola partida:
 /// - **1 protagonista por partida:** el jugador con mayor puntuación
 ///   (`debates ganados + señalamientos`) recibe la carta completa con un
 ///   `personaje_id` del catálogo cerrado.
@@ -99,7 +101,8 @@ class MockVeredictoSecundario {
 /// Es la única pieza, junto con su pantalla y su carta, autorizada a usar
 /// `assets/images/personajes/`.
 class MockDiagnosisController extends ChangeNotifier {
-  /// Latencia simulada de la llamada al LLM.
+  /// Tiempo mínimo de la pantalla "redactando": aunque la respuesta llegue
+  /// antes (banco local), el momento de suspense se conserva.
   static const Duration latenciaSimulada = Duration(milliseconds: 1200);
 
   final String uidLocal;
@@ -108,10 +111,14 @@ class MockDiagnosisController extends ChangeNotifier {
   /// Resumen por jugador (`resumen_jugadores` del Prompt 3).
   final List<MockResumenJugador> entradas;
   final Random _random;
+  final LlmGameMasterService _gameMaster;
+  final bool _gameMasterPropio;
 
   bool _listo = false;
   bool _disposed = false;
   Timer? _timer;
+  bool _minimoCumplido = false;
+  DiagnosticoGenerado? _respuesta;
   MockDiagnostico? _protagonista;
   List<MockVeredictoSecundario> _resto = const [];
 
@@ -120,13 +127,17 @@ class MockDiagnosisController extends ChangeNotifier {
     required this.rondasJugadas,
     required this.entradas,
     Random? random,
-  }) : _random = random ?? Random();
+    LlmGameMasterService? gameMaster,
+  }) : _random = random ?? Random(),
+       _gameMaster = gameMaster ?? LlmGameMasterService(random: random),
+       _gameMasterPropio = gameMaster == null;
 
   /// Construye el resumen de la sesión a partir de la partida terminada
   /// (equivalente al `resumen_jugadores` que se envía al Prompt 3).
   factory MockDiagnosisController.desdePartida(
     MockPartidaController partida, {
     Random? random,
+    LlmGameMasterService? gameMaster,
   }) {
     final jugadas = partida.rondas.values
         .where((r) => r.resultado != null)
@@ -168,6 +179,7 @@ class MockDiagnosisController extends ChangeNotifier {
       rondasJugadas: jugadas.length,
       entradas: entradas,
       random: random,
+      gameMaster: gameMaster,
     );
   }
 
@@ -179,15 +191,34 @@ class MockDiagnosisController extends ChangeNotifier {
   /// Veredictos breves del resto de la mesa, en orden de sala.
   List<MockVeredictoSecundario> get resto => _resto;
 
-  /// Simula la llamada al LLM y publica los diagnósticos.
+  /// Lanza el Prompt 3 y publica los diagnósticos cuando llega la respuesta
+  /// y ha transcurrido [latenciaSimulada].
   void generar() {
     if (_listo || _timer != null) return;
     _timer = Timer(latenciaSimulada, () {
-      if (_disposed) return;
-      _diagnosticar();
-      _listo = true;
-      notifyListeners();
+      _minimoCumplido = true;
+      _publicar();
     });
+    _gameMaster
+        .generarDiagnosticoFinal(
+          resumenJugadores: [for (final e in entradas) e.aMapa()],
+        )
+        .then(
+          (r) {
+            _respuesta = r;
+            _publicar();
+          },
+          onError: (Object e) =>
+              debugPrint('[MockDiagnosisController] Game Master: $e'),
+        );
+  }
+
+  void _publicar() {
+    final r = _respuesta;
+    if (_disposed || _listo || !_minimoCumplido || r == null) return;
+    _diagnosticar(r);
+    _listo = true;
+    notifyListeners();
   }
 
   /// Protagonista: mayor `debatesGanados + senalamientos`. Desempates:
@@ -209,6 +240,7 @@ class MockDiagnosisController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    if (_gameMasterPropio) _gameMaster.cerrar();
     super.dispose();
   }
 
@@ -216,13 +248,12 @@ class MockDiagnosisController extends ChangeNotifier {
   // Asignación de arquetipos
   // ---------------------------------------------------------------------------
 
-  void _diagnosticar() {
-    final e = _elegirProtagonista();
-    final id = _elegirPersonaje(e);
-    final arquetipo = DiagnosisCatalog.getById(id);
-    final coherencia = e.votosEmitidos == 0
-        ? 40 + _random.nextInt(21)
-        : (e.votosConMesa * 100 / e.votosEmitidos).round();
+  void _diagnosticar(DiagnosticoGenerado r) {
+    final e = entradas.firstWhere(
+      (j) => j.uid == r.protagonistaId,
+      orElse: _elegirProtagonista,
+    );
+    final coherencia = e.coherencia ?? 40 + _random.nextInt(21);
     final metricas = MockMetricasJugador(
       debatesGanados: e.debatesGanados,
       debatesJugados: e.debatesJugados,
@@ -233,117 +264,30 @@ class MockDiagnosisController extends ChangeNotifier {
       playerId: e.uid,
       alias: e.alias,
       esLocal: e.uid == uidLocal,
-      personajeId: id,
+      personajeId: LlmGameMasterService.validarPersonajeId(r.personajeId),
       numeroCarta: (1 + _random.nextInt(999)).toString().padLeft(3, '0'),
       rareza: _rareza(e),
-      analisis: '${arquetipo.descripcionDemo} ${_remate(e, metricas)}',
-      frase: _frases[id] ?? '"Sin comentarios."',
+      analisis: r.diagnostico,
+      frase: r.fraseLapidaria,
       metricas: metricas,
     );
 
-    final usadas = <String>{};
+    final comentarios = {
+      for (final c in r.secundarios) c.playerId: c.comentario,
+    };
     _resto = [
-      for (final r in entradas)
-        if (r.uid != e.uid)
+      for (final j in entradas)
+        if (j.uid != e.uid)
           MockVeredictoSecundario(
-            playerId: r.uid,
-            alias: r.alias,
-            esLocal: r.uid == uidLocal,
-            avatarColorIndex: r.avatarColorIndex,
-            comentario: _comentarioSecundario(r, usadas),
+            playerId: j.uid,
+            alias: j.alias,
+            esLocal: j.uid == uidLocal,
+            avatarColorIndex: j.avatarColorIndex,
+            comentario:
+                comentarios[j.uid] ??
+                'Expediente archivado por falta de pruebas: ${j.alias} fue demasiado normal para esta mesa.',
           ),
     ];
-  }
-
-  /// Sustituto local de `veredicto_secundario` (Prompt 3): 1–2 líneas que se
-  /// burlan de lo poco memorable que fue y empujan a jugar otra partida. Evita
-  /// repetir plantilla dentro de la misma mesa mientras haya opciones.
-  String _comentarioSecundario(MockResumenJugador r, Set<String> usadas) {
-    final a = r.alias;
-    final candidatas = <String>[
-      if (r.debatesJugados == 0 && r.senalamientos == 0)
-        '$a pasó la partida en modo avión: ni subió al estrado ni la mesa se acordó de señalarlo.',
-      if (r.debatesJugados > 0 && r.debatesGanados == 0)
-        '$a debatió ${r.debatesJugados} ${r.debatesJugados == 1 ? 'vez' : 'veces'} y no convenció ni a su reflejo. Ni para arquetipo alcanzó.',
-      if (r.debatesGanados > 0)
-        '$a ganó ${r.debatesGanados} ${r.debatesGanados == 1 ? 'debate' : 'debates'} sin que nadie lo notara. Lo eficiente no vende cartas.',
-      if (r.senalamientos > 0)
-        'La mesa señaló a $a, pero ni así logró ser memorable. Otra partida y quizá te ganes un personaje.',
-      'Expediente archivado por falta de pruebas: $a fue demasiado normal para esta mesa. Revancha obligatoria.',
-      '$a jugó con el perfil de un mueble elegante: presente, correcto e invisible. La próxima, ensúciate.',
-      'El Game Master buscó algo que decir sobre $a y se quedó dormido. Vuelve a jugar y dale material.',
-    ];
-    // Orden aleatorio; se toma la primera plantilla que nadie de la mesa
-    // haya recibido (se compara sin el alias).
-    candidatas.shuffle(_random);
-    final elegida = candidatas.firstWhere(
-      (t) => !usadas.contains(t.replaceAll(a, '\u0000')),
-      orElse: () => candidatas.first,
-    );
-    usadas.add(elegida.replaceAll(a, '\u0000'));
-    return elegida;
-  }
-
-  /// Personaje del protagonista: se sortea entre los 3 primeros perfiles que
-  /// mejor encajan con su partida, para que el mismo estilo de juego no
-  /// produzca siempre la misma carta (rejugabilidad).
-  String _elegirPersonaje(MockResumenJugador e) {
-    final preferidos = <String>[];
-    final v = e.debatesGanados;
-    final s = e.senalamientos;
-    final coherenciaAlta =
-        e.votosEmitidos > 0 && e.votosConMesa / e.votosEmitidos >= 0.75;
-    final coherenciaBaja =
-        e.votosEmitidos > 0 && e.votosConMesa / e.votosEmitidos <= 0.34;
-
-    if (v >= 2 && s == 0) {
-      preferidos.addAll([
-        'martillo_sin_piedad',
-        'abogado_diablo',
-        'operador_tranvias',
-      ]);
-    }
-    if (v >= 1 && s >= 1) {
-      preferidos.addAll(['cinico_barril', 'principe_sombras']);
-    }
-    if (s >= 2) {
-      preferidos.addAll(['arquitecto_coartadas', 'pesimista_profesional']);
-    }
-    if (s == 1 && v == 0) {
-      preferidos.addAll(['pesimista_profesional', 'sindicalista_caos']);
-    }
-    if (e.debatesJugados > 0 && v == 0) {
-      preferidos.addAll(['rebelde_absurdo', 'sindicalista_caos']);
-    }
-    if (v == 1 && s == 0) {
-      preferidos.addAll(['abogado_diablo', 'calculadora_humana']);
-    }
-    if (coherenciaAlta) {
-      preferidos.addAll(['tribalista_incondicional', 'nino_estrellitas']);
-    }
-    if (coherenciaBaja) {
-      preferidos.addAll(['vigilante_panoptico', 'amante_liquido']);
-    }
-    if (s == 0 && v == 0) {
-      preferidos.addAll(['nino_estrellitas', 'vigilante_panoptico']);
-    }
-    preferidos.addAll([
-      'detective_excusas',
-      'policia_moral',
-      'calculadora_humana',
-      'operador_tranvias',
-      'amante_liquido',
-    ]);
-
-    final unicos = <String>[];
-    for (final id in preferidos) {
-      if (!unicos.contains(id) && DiagnosisCatalog.characters.containsKey(id)) {
-        unicos.add(id);
-      }
-    }
-    if (unicos.isEmpty) return 'rebelde_absurdo';
-    final top = unicos.take(3).toList();
-    return top[_random.nextInt(top.length)];
   }
 
   String _rareza(MockResumenJugador e) {
@@ -359,37 +303,6 @@ class MockDiagnosisController extends ChangeNotifier {
     }
     return 'RARO';
   }
-
-  String _remate(MockResumenJugador e, MockMetricasJugador m) {
-    final debates = e.debatesJugados == 0
-        ? 'Nunca subiste al estrado'
-        : 'Ganaste ${m.debatesGanados} de ${e.debatesJugados} '
-              '${e.debatesJugados == 1 ? 'debate' : 'debates'}';
-    final senal = m.senalamientos == 0
-        ? 'la mesa jamás te señaló'
-        : 'la mesa te señaló en ${m.senalamientos} '
-              '${m.senalamientos == 1 ? 'ronda' : 'rondas'}';
-    return '$debates y $senal.';
-  }
-
-  static const Map<String, String> _frases = {
-    'abogado_diablo': '"Si es indefendible, es mío."',
-    'policia_moral': '"Las reglas son sagradas. Salvo las mías."',
-    'calculadora_humana': '"Te traicioné, pero por el bien de todos."',
-    'martillo_sin_piedad': '"Tu argumento lloraba. Yo no."',
-    'pesimista_profesional': '"Ya sabía que me iban a señalar."',
-    'amante_liquido': '"Mi postura dura lo que dura la ronda."',
-    'vigilante_panoptico': '"No hablé. Pero lo vi todo."',
-    'sindicalista_caos': '"Si pierdo yo, perdió el sistema."',
-    'rebelde_absurdo': '"Todo es ridículo. Por eso lo defiendo."',
-    'detective_excusas': '"Tu coartada tiene agujeros."',
-    'operador_tranvias': '"Cinco o uno. Ya jalé la palanca."',
-    'tribalista_incondicional': '"Primero mis amigos, después la lógica."',
-    'nino_estrellitas': '"Lo importante es que nadie se enoje."',
-    'arquitecto_coartadas': '"No fui yo, fueron las circunstancias."',
-    'principe_sombras': '"Yo solo hice una pregunta inocente."',
-    'cinico_barril': '"Me reí de todos y aun así me votaron."',
-  };
 }
 
 class MockResumenJugador {
@@ -416,6 +329,23 @@ class MockResumenJugador {
   });
 
   int get intensidad => debatesGanados * 2 + senalamientos * 2 + debatesJugados;
+
+  /// 0–100: porcentaje de sus votos que coincidieron con la mesa; `null` si
+  /// no votó.
+  int? get coherencia =>
+      votosEmitidos == 0 ? null : (votosConMesa * 100 / votosEmitidos).round();
+
+  /// Entrada de `resumen_jugadores` del Prompt 3 ([ResumenJugadorKeys]).
+  Map<String, dynamic> aMapa() => {
+    ResumenJugadorKeys.playerId: uid,
+    ResumenJugadorKeys.alias: alias,
+    ResumenJugadorKeys.victorias: debatesGanados,
+    ResumenJugadorKeys.debatesJugados: debatesJugados,
+    ResumenJugadorKeys.senalamientos: senalamientos,
+    ResumenJugadorKeys.rondasSenalados: rondasSenalados,
+    ResumenJugadorKeys.coherencia: coherencia,
+    ResumenJugadorKeys.puntuacion: puntuacion,
+  };
 
   /// Criterio del protagonista: debates ganados + rondas como más señalado.
   int get puntuacion => debatesGanados + senalamientos;

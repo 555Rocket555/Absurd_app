@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/brutalist_button.dart';
 import '../../core/widgets/brutalist_card.dart';
+import '../../core/widgets/carga_game_master.dart';
 import '../../core/widgets/exit_confirm_dialog.dart';
 import '../../core/widgets/player_avatar_icon.dart';
 import '../../services/share_card_service.dart';
@@ -349,14 +350,7 @@ class _Redactando extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: 44,
-              height: 44,
-              child: CircularProgressIndicator(
-                color: AppColors.obsidian,
-                strokeWidth: 4,
-              ),
-            ),
+            SizedBox(width: 200, child: BarraCargaBrutalista()),
             SizedBox(height: 18),
             Text(
               'EL GAME MASTER REDACTA LOS EXPEDIENTES...',

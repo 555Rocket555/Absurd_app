@@ -13,7 +13,7 @@
 ### 1.1. Principios de Diseño NoSQL Aplicados
 
 - **Acceso directo en tiempo $O(1)$:** El nodo raíz `/salas` utiliza el PIN de 4 dígitos como llave primaria. Al unirse un invitado, la app consulta directamente `/salas/{pin}` sin ejecutar búsquedas ni filtros costosos.
-- **Precarga de sesión (Batch Write):** Cuando el anfitrión presiona _Comenzar_, la app solicita al servicio de IA las **5 rondas completas** y las escribe en una sola operación dentro de `/rondas/{1..5}`. Esto elimina pantallas de carga y latencia entre rondas.
+- **Plan de sesión + dilema por ronda:** Cuando el anfitrión presiona _Comenzar_, la app planifica las 5 rondas de forma determinista (modo, roles, turnos y categoría; ver 3.3) y pide al LLM solo el dilema de la ronda 1 (Prompt 1, `docs/03`). El dilema de cada ronda siguiente se precarga en segundo plano mientras se muestra `resultados`, enviando el historial de dilemas ya jugados para no repetir temas; así el salto de ronda normalmente no espera a la API. Si la respuesta aún no llegó, todos ven una pantalla de carga breve.
 - **Sincronización de reloj por Marca de Tiempo (Timestamp):** Para evitar saturar Firebase escribiendo cada segundo, el anfitrión registra únicamente la hora exacta de inicio (`tiempo_inicio_fase` en milisegundos Unix). Cada teléfono calcula su cuenta regresiva localmente:
   $$\text{Segundos Restantes} = \text{tiempo\_debate\_seg} - \left\lfloor \frac{\text{Timestamp Actual} - \text{tiempo\_inicio\_fase}}{1000} \right\rfloor$$
 - **Avatares desacoplados del diagnóstico:** `jugadores/{uid}/avatar_color_index` guarda el índice (0..7) del color de `PlayerAvatarColors` que dibuja `PlayerAvatarIcon` (vectorial, sin imagen). Al entrar, cada jugador recibe el primer índice libre, así que es único por sala. No tiene relación con `diagnosticos/{uid}/personaje_id`, que es el único que apunta a `assets/images/personajes/`.
@@ -157,7 +157,7 @@ La pantalla depende del par **(`modo_ronda_actual`, `fase_actual`)**. Cada modo 
 
 | `fase_actual` | Pantalla montada | Quién la abandona | Transición |
 | :------------ | :--------------- | :---------------- | :--------- |
-| `lobby` | `HostWaitingRoomScreen` / `PlayerWaitingRoomScreen` | Anfitrión: *Comenzar Partida* | Batch de 5 rondas a `/rondas` → primera fase de la ronda 1, `ronda_actual = 1` |
+| `lobby` | `HostWaitingRoomScreen` / `PlayerWaitingRoomScreen` | Anfitrión: *Comenzar Partida* | Plan de 5 rondas a `/rondas` + dilema de la ronda 1 (Prompt 1) → primera fase de la ronda 1, `ronda_actual = 1` |
 | `roles` | `DebateRoleScreen` | Anfitrión: *Iniciar debate* | → `debate` y escribe `tiempo_inicio_fase = now` |
 | `debate` | `DebateTimerScreen` | Anfitrión: al agotarse `tiempo_debate_seg` (+1.5 s de gracia) o *Cerrar debate y votar* | → `votacion` |
 | `votacion` | `DebateDecisionScreen` | Automática: cuando `count(votos) == count(roles == "publico")` | Calcula `resultado`, suma `victorias` del ganador, pide el veredicto (Prompt 2) → `resultados` |
@@ -202,7 +202,7 @@ lobby ─Comenzar─┤                                                         
 
 ### 3.3. Plan de modos y rotación de roles (fallback local)
 
-Si el batch del LLM no está disponible (mock o contingencia offline), las 5 rondas se generan de forma determinista con `n` jugadores en orden de entrada.
+Modo, roles y turnos de las 5 rondas no los decide el LLM: se generan de forma determinista con `n` jugadores en orden de entrada. El LLM solo aporta el contenido (dilema y posturas). La categoría de la ronda `r` es `categorias[(r − 1) mod len]`; el banco local puede sustituirla por otra si ya agotó los dilemas de esa categoría.
 
 **Plan de modos:** con un solo modo activo, las 5 rondas usan ese modo. Con ambos activos se alterna empezando por debate: `D, S, D, S, D` (3 de debate + 2 de Señalados, como pide el Prompt 1).
 
@@ -224,12 +224,18 @@ Si el batch del LLM no está disponible (mock o contingencia offline), las 5 ron
 - `victorias` y `senalamientos` reflejan `/jugadores/{uid}`.
 - `MockRonda.listos` refleja `/rondas/{n}/listos`; `marcarListo()` escribe el del jugador local y `simularListosRestantes()` (solo mock) completa el resto de la mesa.
 
-`RoomStateRouter` llama a `iniciarPartida()` (`lobby` → primera fase de la ronda 1). Los votos de los demás jugadores los simulan bots con un retardo aleatorio de 0.9 a 3.1 s; en Señalados los bots tampoco se votan a sí mismos. Los dilemas de cada modo salen de su propio pool y priorizan las categorías elegidas por el anfitrión.
+`RoomStateRouter` llama a `iniciarPartida()` (`lobby` → primera fase de la ronda 1). Los votos de los demás jugadores los simulan bots con un retardo aleatorio de 0.9 a 3.1 s; en Señalados los bots tampoco se votan a sí mismos.
 
-Al entrar en `diagnostico`, el router crea **una sola vez** `MockDiagnosisController.desdePartida(partida)` (`lib/features/diagnosis/data/mock_diagnosis_controller.dart`), que equivale a lanzar el Prompt 3 y escuchar `/diagnosticos`:
+El contenido lo genera `LlmGameMasterService` (`docs/03`):
+- **Dilema (Prompt 1):** al entrar en la ronda 1 y, para las siguientes, precargado al mostrar `resultados`. `MockRonda.dilemaListo` indica si `dilema`/`postura_a`/`postura_b` ya llegaron.
+- **Veredicto (Prompt 2):** en debate se pide al cerrar la votación y se pasa a `resultados` cuando llega. En Señalados se pide al cerrar la votación y se genera durante el careo de 13 s; `cerrarDiscusion()` solo espera si aún no llegó.
+- Mientras se espera, `cargandoIa` es `true` y `mensajeCarga` contiene el texto de la pantalla de carga. Sin API keys, el servicio responde de forma síncrona desde su banco local y no hay carga.
+- `terminarPartida()` invalida las respuestas en vuelo.
+
+Al entrar en `diagnostico`, el router crea **una sola vez** `MockDiagnosisController.desdePartida(partida)` (`lib/features/diagnosis/data/mock_diagnosis_controller.dart`), que lanza el Prompt 3 con `LlmGameMasterService.generarDiagnosticoFinal` (equivale a escuchar `/diagnosticos`; la pantalla de carga dura como mínimo 1.2 s):
 - Solo cuenta las rondas con `resultado` (si el anfitrión terminó en la ronda 3, el diagnóstico usa 3 rondas).
 - Por jugador arma el `resumen_jugadores` del Prompt 3: `victorias`, `senalamientos`, debates jugados como Defensor/Detractor y sus votos emitidos.
-- **1 solo protagonista por partida:** el jugador con mayor `victorias + senalamientos` (desempate: más debates jugados; luego orden de entrada) recibe la carta con `personaje_id`, elegido al azar entre los 3 arquetipos que mejor encajan con su perfil (invicto → `martillo_sin_piedad`; ganó y fue señalado → `cinico_barril`; señalado en ≥ 2 rondas → `arquitecto_coartadas`; debatió sin ganar → `rebelde_absurdo`; vota siempre con la mesa → `tribalista_incondicional`; etc.). Así no se gasta el catálogo de 16 en una sola partida.
+- **1 solo protagonista por partida:** el jugador con mayor `victorias + senalamientos` (desempate: más debates jugados; luego orden de entrada) recibe la carta con `personaje_id`. Lo elige el LLM dentro del catálogo cerrado; en el banco local se sortea entre los 3 arquetipos que mejor encajan con su perfil (invicto → `martillo_sin_piedad`; ganó y fue señalado → `cinico_barril`; señalado en ≥ 2 rondas → `arquitecto_coartadas`; debatió sin ganar → `rebelde_absurdo`; vota siempre con la mesa → `tribalista_incondicional`; etc.). Así no se gasta el catálogo de 16 en una sola partida.
 - **El resto** recibe solo un `veredicto_secundario` (1–2 líneas satíricas, sin personaje), mostrado como `SIN ARQUETIPO • PERFIL BAJO`.
 - `rareza` (solo protagonista) sigue la regla del Prompt 3 (`LEGENDARIO` si invicto en ≥ 2 debates o señalado en todas las rondas de Señalados).
 - El **índice de coherencia moral** no lo genera el LLM: Flutter lo calcula como el % de votos del jugador que coincidieron con el más votado de cada ronda.

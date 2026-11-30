@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/carga_game_master.dart';
 import '../../core/widgets/exit_confirm_dialog.dart';
 import 'data/mock_partida_controller.dart';
 import '../debate/debate_decision_screen.dart';
@@ -23,6 +24,9 @@ import '../shared_round/round_results_screen.dart';
 /// pantallas de juego se montan dentro de esta misma ruta, intercepta el gesto
 /// de retroceso de cualquiera de ellas. En `diagnostico` cede el control al
 /// `PopScope` propio de `FinalDiagnosisScreen`.
+///
+/// Mientras `MockPartidaController.cargandoIa` es `true` (esperando al
+/// Game Master) muestra `CargaGameMasterScreen` en lugar de la fase.
 class RoomStateRouter extends StatefulWidget {
   final MockLobbyController lobbyController;
 
@@ -106,12 +110,22 @@ class _RoomStateRouterState extends State<RoomStateRouter> {
       },
       child: ListenableBuilder(
         listenable: _partida,
-        builder: (context, _) => KeyedSubtree(
-          // Cada (ronda, fase) monta un árbol nuevo: se reinician relojes,
-          // selecciones de voto y animaciones del duelo.
-          key: ValueKey('${_partida.rondaActual}_${_partida.faseActual}'),
-          child: _pantallaParaFase(),
-        ),
+        builder: (context, _) {
+          // Esperando al Game Master (dilema de la ronda o veredicto).
+          final mensaje = _partida.mensajeCarga;
+          if (mensaje != null) {
+            return CargaGameMasterScreen(
+              key: const ValueKey('carga_game_master'),
+              titulo: mensaje,
+            );
+          }
+          return KeyedSubtree(
+            // Cada (ronda, fase) monta un árbol nuevo: se reinician relojes,
+            // selecciones de voto y animaciones del duelo.
+            key: ValueKey('${_partida.rondaActual}_${_partida.faseActual}'),
+            child: _pantallaParaFase(),
+          );
+        },
       ),
     );
   }
