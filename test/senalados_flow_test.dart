@@ -151,7 +151,9 @@ void main() {
     expect(find.text('Lucía'), findsNothing); // no puede señalarse
     await tester.pump(const Duration(milliseconds: 800));
     await tester.pump(const Duration(milliseconds: 800));
-    await tester.pump(const Duration(milliseconds: 400));
+    // Los bots votan con retardo aleatorio de 900–3100 ms: se avanza hasta
+    // ~3.5 s desde que abrió la votación para que todos hayan votado.
+    await tester.pump(const Duration(milliseconds: 1100));
 
     await tester.ensureVisible(find.text('Mateo'));
     await tester.pump();

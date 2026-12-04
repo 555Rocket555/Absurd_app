@@ -8,20 +8,20 @@ import '../../core/widgets/brutalist_button.dart';
 import '../../core/widgets/brutalist_card.dart';
 import '../../core/widgets/dilema_card.dart';
 import '../../core/widgets/segmented_round_bar.dart';
-import '../game_router/data/mock_partida_controller.dart';
+import '../game_router/data/partida_controller.dart';
 
 /// Señalados · fase `discusion`: **careo sin spoiler**.
 ///
 /// Los votos ya están emitidos (y el resultado calculado), pero nadie sabe
 /// todavía quién fue el más señalado. La mesa tiene
-/// [MockPartidaController.segundosCareo] segundos para justificar votos o
+/// [PartidaController.segundosCareo] segundos para justificar votos o
 /// defender su inocencia. Se revela en `RoundResultsScreen` cuando:
 /// - toda la mesa pulsa *Listo para revelar* (`/rondas/{n}/listos/{uid}`), o
 /// - el reloj (derivado de `tiempo_inicio_fase`) llega a 0 s.
 ///
 /// No navega: el cambio lo provoca `fase_actual = resultados`.
 class SenaladosDiscussionScreen extends StatefulWidget {
-  final MockPartidaController controller;
+  final PartidaController controller;
 
   const SenaladosDiscussionScreen({super.key, required this.controller});
 
@@ -72,7 +72,7 @@ class _SenaladosDiscussionScreenState extends State<SenaladosDiscussionScreen> {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
               child: SegmentedRoundBar(
                 rondaActual: c.rondaActual,
-                totalRondas: MockPartidaController.totalRondas,
+                totalRondas: PartidaController.totalRondas,
                 modo: c.modoRondaActual,
               ),
             ),
@@ -83,7 +83,7 @@ class _SenaladosDiscussionScreenState extends State<SenaladosDiscussionScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Protagonista: cualquiera puede leerlo en voz alta.
-                    DilemaCard(dilema: ronda.dilema),
+                    DilemaCard(dilema: ronda.dilema, origen: ronda.metaLlm),
                     const SizedBox(height: 18),
                     _BloqueCareo(
                       restantes: restantes,
@@ -120,26 +120,28 @@ class _SenaladosDiscussionScreenState extends State<SenaladosDiscussionScreen> {
                         : Icons.visibility_outlined,
                     onPressed: yoListo ? null : c.marcarListo,
                   ),
-                  const SizedBox(height: 4),
-                  // Solo mock: en producción cada teléfono escribe su propio
-                  // `/listos/{uid}`.
-                  TextButton.icon(
-                    onPressed: c.simularListosRestantes,
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.obsidian,
-                      minimumSize: const Size(0, 36),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: const Icon(Icons.smart_toy_outlined, size: 16),
-                    label: const Text(
-                      'Simular listos restantes (mock)',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        decoration: TextDecoration.underline,
+                  // Solo en simulación: en producción cada teléfono escribe
+                  // su propio `/listos/{uid}`.
+                  if (c.esSimulacion) ...[
+                    const SizedBox(height: 4),
+                    TextButton.icon(
+                      onPressed: c.simularListosRestantes,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.obsidian,
+                        minimumSize: const Size(0, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.smart_toy_outlined, size: 16),
+                      label: const Text(
+                        'Simular listos restantes (mock)',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          decoration: TextDecoration.underline,
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

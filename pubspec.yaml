@@ -31,12 +31,11 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
   share_plus: ^13.3.1
   path_provider: ^2.1.6
   http: ^1.6.0
+  firebase_core: ^5.2.0
+  firebase_database: ^13.1.0
 
 dev_dependencies:
   flutter_test:
@@ -48,6 +47,18 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+# Ícono de la app: `dart run flutter_launcher_icons` regenera los mipmap-* de
+# Android y el AppIcon de iOS a partir de logo_app.png.
+flutter_launcher_icons:
+  image_path: "assets/images/logo_app.png"
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  adaptive_icon_background: "#BCBDF0" # AppColors.lavender
+  adaptive_icon_foreground: "assets/images/logo_app.png"
+  min_sdk_android: 21
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -60,8 +71,6 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/icons/
-    - assets/images/ui/
     - assets/images/pensadores/
     - assets/images/personajes/
 

@@ -74,21 +74,4 @@ class ThinkerAvatars {
       assetPath: '$_base/bandura.png',
     ),
   ];
-
-  /// Pensador por `id`; si no existe, Camus como respaldo seguro.
-  static ThinkerAvatar getById(String id) =>
-      all.firstWhere((t) => t.id == id, orElse: () => byId('camus'));
-
-  static ThinkerAvatar byId(String id) => all.firstWhere((t) => t.id == id);
-
-  static String assetDe(String id) => getById(id).assetPath;
-
-  /// Primer avatar no usado por la sala (cíclico si se agotan los 14).
-  static ThinkerAvatar siguienteLibre(Iterable<String> usados) {
-    final ocupados = usados.toSet();
-    return all.firstWhere(
-      (t) => !ocupados.contains(t.id),
-      orElse: () => all[ocupados.length % all.length],
-    );
-  }
 }

@@ -253,34 +253,39 @@ class SegmentedRoundBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Flexible(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: sobreFondoOscuro
-                      ? AppColors.lavender
-                      : AppColors.obsidian,
-                  borderRadius: BorderRadius.circular(50),
-                ),
-                child: Text(
-                  info.titulo,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+            // Expanded + Align: la insignia usa todo el hueco hasta el `?`
+            // (con Flexible + Spacer solo tenía la mitad y se truncaba).
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
                     color: sobreFondoOscuro
-                        ? AppColors.obsidian
-                        : AppColors.cream,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.6,
+                        ? AppColors.lavender
+                        : AppColors.obsidian,
+                    borderRadius: BorderRadius.circular(50),
+                  ),
+                  child: Text(
+                    info.titulo,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: sobreFondoOscuro
+                          ? AppColors.obsidian
+                          : AppColors.cream,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.6,
+                    ),
                   ),
                 ),
               ),
             ),
-            const Spacer(),
+            const SizedBox(width: 10),
             Semantics(
               button: true,
               label: 'Ayuda rápida del modo ${info.titulo}',

@@ -149,7 +149,7 @@ void main() {
     expect(llamadas, [
       'api.groq.com openai/gpt-oss-120b',
       'api.groq.com openai/gpt-oss-20b',
-      'openrouter.ai meta-llama/llama-3.3-70b-instruct:free',
+      'openrouter.ai openrouter/free',
     ]);
     expect(v, 'Ana ganó y nadie sabe por qué.');
   });
@@ -204,7 +204,8 @@ void main() {
       categorias: const ['Tribunal Digital'],
       historialDilemas: const [],
     );
-    expect(llamadas, 1); // sin OpenRouter configurado
+    // 120b y reintento con 20b (FormatException); sin OpenRouter configurado.
+    expect(llamadas, 2);
     expect(r.fuente, FuenteGameMaster.bancoLocal);
     expect(r.dilema, startsWith('¿Quién'));
     expect(r.categoria, 'Tribunal Digital');
@@ -245,36 +246,206 @@ void main() {
     expect(r!.posturaDefensor.length, lessThanOrEqualTo(130));
   });
 
-  test('diagnóstico: valida personaje_id y completa secundarios', () async {
-    final s = _servicio((req) async {
-      return _completion({
-        'protagonista': {
-          'player_id': 'h',
-          'personaje_id': 'filosofo_inventado',
-          'diagnostico':
-              'Ganó todo y aun así lo señalaron. Diógenes aplaudiría.',
-          'frase_lapidaria': '"Gané. Me señalaron. Repetiría."',
-        },
-        'secundarios': [
-          {
-            'player_id': 'a',
-            'comentario': 'Ana debatió una vez y se le olvidó.',
+  test(
+    'diagnóstico: completa secundarios ausentes con el banco local',
+    () async {
+      final s = _servicio((req) async {
+        return _completion({
+          'protagonista': {
+            'player_id': 'h',
+            'personaje_id': 'cinico_barril',
+            'diagnostico':
+                'Ganó todo y aun así lo señalaron. Diógenes aplaudiría.',
+            'frase_lapidaria': '"Gané. Me señalaron. Repetiría."',
           },
-          {'player_id': 'zzz', 'comentario': 'Jugador fantasma.'},
-        ],
+          'secundarios': [
+            {
+              'player_id': 'a',
+              'comentario': 'Ana debatió una vez y se le olvidó.',
+            },
+            {'player_id': 'zzz', 'comentario': 'Jugador fantasma.'},
+          ],
+        });
+      });
+      final d = await s.generarDiagnosticoFinal(
+        resumenJugadores: [for (final m in _resumen) Map.of(m)],
+      );
+      expect(d.fuente, FuenteGameMaster.groq);
+      expect(d.protagonistaId, 'h');
+      expect(d.personajeId, 'cinico_barril');
+      expect(d.fraseLapidaria, '"Gané. Me señalaron. Repetiría."');
+      expect(d.secundarios.map((c) => c.playerId), ['a', 'b']);
+      expect(d.secundarios.first.comentario, contains('Ana'));
+      // Beto no vino en la respuesta: comentario del banco local.
+      expect(d.secundarios.last.comentario, contains('Beto'));
+    },
+  );
+
+  test(
+    'diagnóstico: personaje_id fuera de catálogo → 20b → banco local',
+    () async {
+      final modelos = <String>[];
+      final s = _servicio((req) async {
+        modelos.add((jsonDecode(req.body) as Map)['model'] as String);
+        return _completion({
+          'protagonista': {
+            'player_id': 'h',
+            'personaje_id': 'filosofo_inventado',
+            'diagnostico': 'Texto escrito para un personaje inexistente.',
+            'frase_lapidaria': 'No existo en el catálogo.',
+          },
+          'secundarios': const [],
+        });
+      });
+      final d = await s.generarDiagnosticoFinal(
+        resumenJugadores: [for (final m in _resumen) Map.of(m)],
+      );
+      expect(modelos, ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+      expect(d.fuente, FuenteGameMaster.bancoLocal);
+      expect(DiagnosisCatalog.characters, contains(d.personajeId));
+      expect(d.diagnostico, isNot(contains('inexistente')));
+      expect(d.protagonistaId, 'h');
+      expect(s.ultimaMetaDiagnostico?.fuente, FuenteGameMaster.bancoLocal);
+    },
+  );
+
+  test(
+    'diagnóstico: frase_lapidaria de más de 10 palabras se rechaza',
+    () async {
+      final s = _servicio((req) async {
+        return _completion({
+          'protagonista': {
+            'player_id': 'h',
+            'personaje_id': 'cinico_barril',
+            'diagnostico': 'x',
+            'frase_lapidaria':
+                'uno dos tres cuatro cinco seis siete ocho nueve diez once',
+          },
+          'secundarios': const [],
+        });
+      });
+      final d = await s.generarDiagnosticoFinal(
+        resumenJugadores: [for (final m in _resumen) Map.of(m)],
+      );
+      expect(d.fuente, FuenteGameMaster.bancoLocal);
+      expect(LlmGameMasterService.maxFraseLapidaria, 80);
+    },
+  );
+
+  test('FormatException en 120b → reintento con gpt-oss-20b', () async {
+    final modelos = <String>[];
+    final s = _servicio((req) async {
+      final modelo = (jsonDecode(req.body) as Map)['model'] as String;
+      modelos.add(modelo);
+      if (modelo == 'openai/gpt-oss-120b') return _completion('sin json');
+      return _completion({'veredicto': 'Beto ganó y la mesa fingió sorpresa.'});
+    });
+    final v = await s.generarVeredictoRonda(
+      modo: 'debate_absurdo',
+      dilema: 'x',
+      ganadorAlias: 'Beto',
+      conteoVotos: const {'Beto': 2, 'Ana': 1},
+    );
+    expect(modelos, ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+    expect(v, 'Beto ganó y la mesa fingió sorpresa.');
+    final meta = s.ultimaMetaVeredicto!;
+    expect(meta.fuente, FuenteGameMaster.groq);
+    expect(meta.modelo, 'openai/gpt-oss-20b');
+    expect(meta.exitoRemoto, isTrue);
+  });
+
+  test('OpenRouter no recibe response_format; Groq sí', () async {
+    final cuerpos = <String, Map>{};
+    final s = _servicio(openRouter: 'sk-or-test', (req) async {
+      final body = jsonDecode(req.body) as Map;
+      cuerpos['${req.url.host} ${body['model']}'] = body;
+      if (req.url.host == 'api.groq.com') return http.Response('error', 503);
+      return _completion(
+        '```json\n{"veredicto": "Ana ganó sin despeinarse."}\n```',
+      );
+    });
+    final v = await s.generarVeredictoRonda(
+      modo: 'debate_absurdo',
+      dilema: 'x',
+      ganadorAlias: 'Ana',
+      conteoVotos: const {'Ana': 2, 'Beto': 0},
+    );
+    expect(v, 'Ana ganó sin despeinarse.');
+    expect(cuerpos['api.groq.com openai/gpt-oss-120b']!['response_format'], {
+      'type': 'json_object',
+    });
+    final openRouter = cuerpos['openrouter.ai openrouter/free']!;
+    expect(openRouter.containsKey('response_format'), isFalse);
+    expect(s.ultimaMetaVeredicto!.fuente, FuenteGameMaster.openRouter);
+    expect(openRouter['model'], 'openrouter/free');
+    expect(s.ultimaMetaVeredicto!.modelo, 'openrouter/free');
+    expect(s.ultimaMetaVeredicto!.etiqueta, startsWith('OPENROUTER · FREE · '));
+  });
+
+  test('MetaLlm: éxito remoto y fallback local quedan registrados', () async {
+    var falla = false;
+    final s = _servicio((req) async {
+      if (falla) return http.Response('error', 404);
+      return _completion({
+        'dilema':
+            '¿Quién de esta mesa guardaría capturas para usarlas después?',
+        'postura_defensor': '',
+        'postura_detractor': '',
       });
     });
-    final d = await s.generarDiagnosticoFinal(
-      resumenJugadores: [for (final m in _resumen) Map.of(m)],
+    expect(s.ultimaMetaRonda, isNull);
+
+    final ok = await s.generarRonda(
+      modo: 'senalados',
+      categorias: const ['Tribunal Digital'],
+      historialDilemas: const [],
     );
-    expect(d.fuente, FuenteGameMaster.groq);
-    expect(d.protagonistaId, 'h');
-    expect(d.personajeId, LlmGameMasterService.personajePorDefecto);
-    expect(d.fraseLapidaria, '"Gané. Me señalaron. Repetiría."');
-    expect(d.secundarios.map((c) => c.playerId), ['a', 'b']);
-    expect(d.secundarios.first.comentario, contains('Ana'));
-    // Beto no vino en la respuesta: comentario del banco local.
-    expect(d.secundarios.last.comentario, contains('Beto'));
+    expect(ok.fuente, FuenteGameMaster.groq);
+    expect(ok.meta, same(s.ultimaMetaRonda));
+    expect(ok.meta!.toMap(), {
+      'operacion': 'generarRonda',
+      'fuente': 'groq',
+      'modelo': 'openai/gpt-oss-120b',
+      'latencia_ms': ok.meta!.latenciaMs,
+      'exito_remoto': true,
+    });
+    expect(ok.meta!.etiqueta, startsWith('GROQ · 120B · '));
+    expect(MetaLlm.desdeMapa(ok.meta!.toMap())!.toMap(), ok.meta!.toMap());
+
+    falla = true;
+    final local = await s.generarRonda(
+      modo: 'senalados',
+      categorias: const ['Tribunal Digital'],
+      historialDilemas: [ok.dilema],
+    );
+    expect(local.fuente, FuenteGameMaster.bancoLocal);
+    expect(local.meta!.fuente, FuenteGameMaster.bancoLocal);
+    expect(local.meta!.exitoRemoto, isFalse);
+    expect(local.meta!.modelo, isEmpty);
+    expect(local.meta!.etiqueta, 'BANCO LOCAL');
+    expect(s.ultimaMetaRonda, same(local.meta));
+    expect(s.ultimaMetaVeredicto, isNull);
+  });
+
+  test('MetaLlm sin claves: banco local síncrono con meta', () {
+    final s = LlmGameMasterService(groqApiKey: '', openRouterApiKey: '');
+    String? v;
+    s
+        .generarVeredictoRonda(
+          modo: 'senalados',
+          dilema: 'x',
+          ganadorAlias: 'Ana',
+          conteoVotos: const {'Ana': 2, 'Beto': 1},
+        )
+        .then((t) => v = t);
+    expect(v, contains('Ana'));
+    expect(s.ultimaMetaVeredicto!.toMap(), {
+      'operacion': 'generarVeredictoRonda',
+      'fuente': 'bancoLocal',
+      'modelo': '',
+      'latencia_ms': 0,
+      'exito_remoto': false,
+    });
   });
 
   test(
@@ -373,13 +544,18 @@ void main() {
       'postura_detractor': b,
     };
 
-    test('las 6 temáticas coinciden con GameCategories y van al prompt', () {
+    test('las 6 temáticas coinciden con GameCategories y solo viajan en el '
+        'payload', () {
       expect(
         LlmGameMasterService.tematicas.keys.toList(),
         GameCategories.all.map((c) => c.name).toList(),
       );
+      // El system prompt no lista las temáticas: el modelo solo ve la de la
+      // ronda en "descripcion_categoria" (sin paréntesis de autores).
+      expect(LlmGameMasterService.promptRonda, isNot(contains('TEMÁTICAS')));
       for (final d in LlmGameMasterService.tematicas.values) {
-        expect(LlmGameMasterService.promptRonda, contains(d));
+        expect(LlmGameMasterService.promptRonda, isNot(contains(d)));
+        expect(d, isNot(contains('(')));
       }
     });
 
@@ -415,11 +591,73 @@ void main() {
       ok('¿Quién de esta mesa juzga a todos y hace lo mismo a escondidas?');
       ok('¿Quién de aquí fingiría estar enfermo para no ir a una boda?');
       ok('¿quién de aqui mentiría por un descuento?');
+      // Sin el signo de apertura se antepone "¿" antes de validar.
+      expect(
+        LlmGameMasterService.validarRonda(
+          modo: 'senalados',
+          categoria: 'Doble Moral',
+          json: j('Quién de esta mesa juzga y luego hace lo mismo?'),
+        ).dilema,
+        '¿Quién de esta mesa juzga y luego hace lo mismo?',
+      );
+      expect(
+        LlmGameMasterService.validarRonda(
+          modo: 'senalados',
+          categoria: 'Doble Moral',
+          json: j('quién de aquí mentiría por un descuento?'),
+        ).dilema,
+        '¿quién de aquí mentiría por un descuento?',
+      );
+      // Variantes naturales dirigidas al grupo.
+      ok('¿Quién de ustedes revisaría el celular de su pareja a escondidas?');
+      ok('¿Quién del grupo se quedaría con el cambio de más sin decir nada?');
+      ok('¿Quién en esta mesa finge escuchar mientras piensa en otra cosa?');
+      ok('¿A quién de esta mesa le cuesta más pedir perdón primero?');
+      ok('¿a quien de aquí le darías las llaves de tu casa?');
+      ok('¿Quién sería capaz de mentir en una entrevista de trabajo?');
+      ok('¿Quien de ustedes cobraría por un favor a un amigo?');
+      // Sin "¿" también se corrige con las nuevas variantes.
+      expect(
+        LlmGameMasterService.validarRonda(
+          modo: 'senalados',
+          categoria: 'Doble Moral',
+          json: j('Quién de ustedes copiaría en un examen final?'),
+        ).dilema,
+        '¿Quién de ustedes copiaría en un examen final?',
+      );
+      expect(
+        LlmGameMasterService.validarRonda(
+          modo: 'senalados',
+          categoria: 'Doble Moral',
+          json: j('A quién de esta mesa le prestarías dinero?'),
+        ).dilema,
+        '¿A quién de esta mesa le prestarías dinero?',
+      );
+
+      // Hipotéticas o impersonales: no señalan a nadie.
       ko('¿Qué harías si tu amigo te pidiera mentir por él?');
+      ko('Qué harías si encontraras una cartera?');
       ko('¿Está bien mentir para proteger a un amigo?');
+      ko('¿Es correcto delatar a un compañero?');
+      ko('¿Crees que mentir siempre está mal?');
+      ko('¿Alguna vez mentiste por un descuento?');
+      ko('Quién crees que mentiría más?');
       ko('¿Quién crees que mentiría más en esta mesa?');
-      ko('¿Quién de aquíen la mesa miente más?');
+      // Sin "?" final, o "Quién" pegado a otra palabra.
+      ko('¿Quién de ustedes mentiría por un descuento.');
+      ko('¿Quiénes de aquí mentirían por un descuento?');
       ko('Alguien de esta mesa mentiría por un descuento.');
+      // El mensaje incluye el texto rechazado para depurar en consola.
+      expect(
+        () => ok('¿Qué harías si te pagaran por mentir?'),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            'Señalados inválido: "¿Qué harías si te pagaran por mentir?"',
+          ),
+        ),
+      );
       ko('¿Quién de esta mesa ${'mentiría ' * 30}?');
       // Las posturas se fuerzan a cadena vacía aunque el modelo envíe texto.
       final r = LlmGameMasterService.validarRonda(
@@ -447,6 +685,46 @@ void main() {
       ko(d('Delatas a tu amigo para salvar al equipo.', '', 'Traición.'));
       ko(d('Delatas a tu amigo para salvar al equipo.', 'Igual.', 'igual'));
       ko(d('Delatas a tu amigo.', 'Lo diría Kant, así que vale.', 'No.'));
+    });
+
+    test('filtro de teoría: pensadores oficiales por nombre o apellido', () {
+      void ko(String dilema) => expect(
+        () => LlmGameMasterService.validarRonda(
+          modo: 'debate_absurdo',
+          categoria: 'Mal Menor',
+          json: j(dilema, 'Sí lo harías.', 'Jamás.'),
+        ),
+        throwsFormatException,
+      );
+      void ok(String dilema) => LlmGameMasterService.validarRonda(
+        modo: 'debate_absurdo',
+        categoria: 'Mal Menor',
+        json: j(dilema, 'Sí lo harías.', 'Jamás.'),
+      );
+
+      expect(LlmGameMasterService.pensadoresOficiales, hasLength(14));
+      ko('Nietzsche aprobaría que delates a tu amigo.');
+      ko('Mientes por tu jefe aunque KANT se ofenda.');
+      ko('Le haces caso a John Stuart Mill con tu herencia.');
+      ko('Simone de Beauvoir te deja ceder ese ascenso.');
+      ko('Beauvoir te deja ceder ese ascenso.');
+      ko('Mill salva al equipo y no a tu amigo.');
+      // Palabras comunes que contienen un apellido no son falsos positivos.
+      ok('Delatas a tu amigo por un millón de pesos.');
+      ok('Cedes tu ascenso a cambio de una millonada.');
+    });
+
+    test('descripcionDemo + remate local caben en maxDiagnostico', () {
+      // Peor caso de `_remate` en una partida de 5 rondas.
+      const remate = 'Ganaste 5 de 5 debates y fuiste señalado en 5 rondas.';
+      for (final c in DiagnosisCatalog.all) {
+        expect(c.descripcionDemo.length, lessThanOrEqualTo(180), reason: c.id);
+        expect(
+          '${c.descripcionDemo} $remate'.length,
+          lessThanOrEqualTo(LlmGameMasterService.maxDiagnostico),
+          reason: c.id,
+        );
+      }
     });
 
     test('banco local: 3 dilemas por temática y modo, todos válidos', () {

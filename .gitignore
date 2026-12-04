@@ -49,3 +49,7 @@ app.*.map.json
 
 # Variables de entorno y credenciales locales
 env.json
+
+/android/app/google-services.json
+# Credenciales locales de Firebase (Android)
+android/app/google-services.json

@@ -1,14 +1,16 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/brutalist_button.dart';
 import '../../core/widgets/brutalist_card.dart';
+import '../../core/widgets/etiqueta_origen_ia.dart';
 import '../../core/widgets/exit_confirm_dialog.dart';
 import '../../core/widgets/illustration_medallion.dart';
 import '../../core/widgets/player_avatar_icon.dart';
 import '../../core/widgets/segmented_round_bar.dart';
 import '../../core/widgets/waiting_host_banner.dart';
-import '../game_router/data/mock_partida_controller.dart';
+import '../game_router/data/partida_controller.dart';
 import '../debate/widgets/debate_role_visuals.dart';
 
 /// Fase `resultados`: conteo de votos, ganador y veredicto del Game Master.
@@ -22,7 +24,7 @@ import '../debate/widgets/debate_role_visuals.dart';
 /// navegan: escriben `fase_actual = diagnostico` y `RoomStateRouter` monta
 /// `FinalDiagnosisScreen` con los jugadores y las métricas de la sesión.
 class RoundResultsScreen extends StatelessWidget {
-  final MockPartidaController controller;
+  final PartidaController controller;
 
   const RoundResultsScreen({super.key, required this.controller});
 
@@ -42,7 +44,7 @@ class RoundResultsScreen extends StatelessWidget {
     final c = controller;
     final ronda = c.rondaEnCurso;
     final resultado = ronda.resultado;
-    final bool ultimaRonda = c.rondaActual >= MockPartidaController.totalRondas;
+    final bool ultimaRonda = c.rondaActual >= PartidaController.totalRondas;
 
     if (resultado == null) {
       return const Scaffold(
@@ -71,7 +73,7 @@ class RoundResultsScreen extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
               child: SegmentedRoundBar(
                 rondaActual: c.rondaActual,
-                totalRondas: MockPartidaController.totalRondas,
+                totalRondas: PartidaController.totalRondas,
                 modo: c.modoRondaActual,
               ),
             ),
@@ -121,7 +123,9 @@ class RoundResultsScreen extends StatelessWidget {
                           for (var i = 0; i < filas.length; i++) ...[
                             if (i > 0) const SizedBox(height: 16),
                             _MarcadorVotos(
-                              alias: c.aliasDe(filas[i]),
+                              alias: senalados
+                                  ? c.aliasDe(filas[i])
+                                  : c.aliasBando(filas[i]),
                               etiqueta: senalados
                                   ? (filas[i] == c.uidLocal ? 'TÚ' : null)
                                   : RolVisual.de(ronda.roles[filas[i]]!).titulo,
@@ -160,6 +164,10 @@ class RoundResultsScreen extends StatelessWidget {
                               height: 1.3,
                             ),
                           ),
+                          if (kDebugMode && resultado.metaLlm != null) ...[
+                            const SizedBox(height: 8),
+                            EtiquetaOrigenIa(meta: resultado.metaLlm),
+                          ],
                         ],
                       ),
                     ),
@@ -204,7 +212,7 @@ class RoundResultsScreen extends StatelessWidget {
 }
 
 class _TarjetaGanador extends StatelessWidget {
-  final MockPartidaController controller;
+  final PartidaController controller;
   final String? ganadorId;
 
   const _TarjetaGanador({required this.controller, required this.ganadorId});
@@ -230,8 +238,12 @@ class _TarjetaGanador extends StatelessWidget {
       etiqueta = 'SIN GANADOR';
       titular = 'EMPATE';
     } else {
-      etiqueta = 'GANA EL ${RolVisual.de(ronda.roles[id]!).titulo}';
-      titular = controller.aliasDe(id);
+      final rol = RolVisual.de(ronda.roles[id]!).titulo;
+      // 2 vs. 2: gana el bando completo.
+      etiqueta = ronda.equipoDe(id).length > 1
+          ? 'GANAN LOS ${rol}ES'
+          : 'GANA EL $rol';
+      titular = controller.aliasBando(id);
     }
 
     // Con ganador / más señalado: su avatar de jugador. En empate no hay una
@@ -281,11 +293,11 @@ class _TarjetaGanador extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   titular,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.cream,
-                    fontSize: 30,
+                    fontSize: titular.length > 14 ? 22 : 30,
                     fontWeight: FontWeight.w900,
                     letterSpacing: -0.5,
                   ),

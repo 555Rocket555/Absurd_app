@@ -1,6 +1,6 @@
 # 04. Justificación Teórica y Fundamentos de Interacción Humano-Computadora (HCI) — Absurd APP
 
-**Versión:** 1.1  
+**Versión:** 1.2  
 **Área:** Interacción Humano-Computadora (HCI), Diseño Ético y Psicología Social  
 **Aplicación:** Absurd APP (Arquitectura Flutter + Firebase + LLM)
 
@@ -53,16 +53,17 @@ En `DebateTimerScreen`, la interfaz aplica una **inversión cromática total** h
 
 Decisiones de implementación con impacto en la experiencia:
 
-- **Revelación inmediata:** se usa `Listener` (eventos de puntero crudos) en lugar de `onLongPress`, eliminando el retardo de ~500 ms de la pulsación larga, que el usuario percibiría como un fallo.
-- **Robustez multitáctil:** la capa solo vuelve a cerrarse cuando se levanta el último dedo, y también se cierra si el sistema cancela el gesto.
+- **Revelación casi inmediata:** un `GestureDetector` revela en `onTapDown` (~100 ms, `kPressTimeout`) y mantiene el revelado con `onLongPressStart` mientras el dedo siga apoyado, sin esperar los ~500 ms de la pulsación larga, que el usuario percibiría como un fallo. Al cambiar de tap a pulsación larga no hay parpadeo.
+- **Cierre seguro:** la capa se cierra al soltar el dedo y también si el sistema cancela el gesto.
 - **Privacidad real:** el texto secreto no se construye en el árbol de widgets mientras está oculto, y una vibración ligera (`selectionClick`) confirma la revelación sin necesidad de mirar.
-- **Oclusión solo cuando hay riesgo real:** la capa existe únicamente en `DebateTimerScreen`, cuando el teléfono está sobre la mesa a la vista de todos. En `DebateRoleScreen` cada jugador sostiene su propio dispositivo, así que la postura se muestra directamente: exigir el gesto ahí añadía fricción sin aportar privacidad (Norman: la restricción debe corresponder a una amenaza percibida).
-- **Superficie táctil máxima:** en el temporizador la capa ocupa todo el alto entre el reloj y el botón inferior, y no tiene borde ni sombra, así que se integra con el lienzo `Obsidian` y deja visibles solo la huella `Lavender` y la instrucción. Así el jugador puede apoyar el dedo sin apuntar (ley de Fitts) y la pantalla sigue siendo casi negra durante el debate.
-- **Reloj legible a distancia:** el cronómetro se escala al ancho completo de la pantalla para leerse desde cualquier lugar de la mesa sin levantar el teléfono.
+- **Oclusión solo cuando hay riesgo real:** la capa existe únicamente en `DebateTimerScreen`, cuando el teléfono está sobre la mesa a la vista de todos. Por eso la postura secreta ya no aparece en `DebateRoleScreen`: vive solo bajo el Hold-to-Reveal, el único momento en que hace falta recordarla (Norman: la restricción debe corresponder a una amenaza percibida).
+- **Superficie idéntica y máxima:** todos los teléfonos muestran el mismo candado `Lavender` y la misma instrucción (*"MANTÉN PARA REVELAR TU POSTURA"*), así que desde fuera no se distingue quién debate y quién es público. La capa ocupa todo el alto entre el cronómetro y el botón inferior, sin borde ni sombra, de modo que el jugador puede apoyar el dedo sin apuntar (ley de Fitts) y la pantalla sigue siendo casi negra durante el debate. Revelada, la tarjeta `Cream` llena ese mismo bloque para leerse sin desplazarse, incluso en pantallas de 640 px.
+- **Bloque superior compacto:** la tarjeta `Lavender` del cronómetro contiene solo los dígitos, y el recordatorio de quién abre (`ABRE: <ALIAS>`) sube al encabezado con el estilo del titular en `Lavender`. Menos elementos dentro del reloj significa menos tiempo para leerlo de un vistazo, y el alto liberado se cede a la tarjeta revelada.
+- **Ancla visual en movimiento lento:** sobre el cronómetro, un medallón de pensadores (`PensadorRotativo`) cambia de retrato cada 1.3 s en orden inverso. Es la única animación de la pantalla y es periférica: señala que la partida sigue viva sin exigir lectura.
 
 ### 3.4. Contraste de Ilustraciones
 
-Las caricaturas son trazos en tinta negra sobre fondo transparente. Para conservar el contraste mínimo de lectura, sobre superficies `Obsidian` siempre se montan dentro de un medallón `Lavender` (`IllustrationMedallion`). Además se separan los dos repertorios visuales: los **retratos de pensadores** (`assets/images/pensadores/`) identifican a los jugadores y las categorías durante toda la partida, y las **16 cartas de personajes** (`assets/images/personajes/`) aparecen por primera vez en el diagnóstico final. Así la carta conserva su efecto de revelación y no se gasta antes como avatar decorativo. Por último, las sombras geométricas se dibujan como formas sólidas desplazadas (nunca `BoxShadow`, que genera halos difusos que se funden con el fondo oscuro).
+Las caricaturas son trazos en tinta negra sobre fondo transparente. Para conservar el contraste mínimo de lectura, sobre superficies `Obsidian` siempre se montan dentro de un medallón `Lavender` (`IllustrationMedallion`). Además se separan los dos repertorios visuales: los **retratos de pensadores** (`assets/images/pensadores/`) ilustran las categorías, los roles, el fondo del Home y las esperas durante toda la partida (los jugadores se identifican con avatares vectoriales de color, `PlayerAvatarIcon`), y las **16 cartas de personajes** (`assets/images/personajes/`) aparecen por primera vez en el diagnóstico final. Así la carta conserva su efecto de revelación y no se gasta antes como avatar decorativo. Por último, las sombras geométricas se dibujan como formas sólidas desplazadas (nunca `BoxShadow`, que genera halos difusos que se funden con el fondo oscuro).
 
 ---
 
@@ -72,7 +73,7 @@ El flujo de las 5 rondas aplica los tres componentes del **Modelo Conductual de 
 
 - **Motivación (_Motivation_):** Se activa mediante dilemas morales cotidianos con alta carga humorística y curiosidad social (_"¿Quién del grupo encaja mejor en esta conducta?"_).
 - **Habilidad / Simplicidad (_Ability_):** En reuniones grupales suele existir una barrera inicial de indecisión sobre quién debe hablar primero. **Absurd APP** elimina esa fricción mediante dos mecanismos visuales:
-  1. `SpeakerFocusDuel` en _Debate Absurdo_ (alternancia visual de foco que designa automáticamente si inicia el _Defensor_ o el _Detractor_). El foco salta 11 veces entre ambas tarjetas con retardos crecientes (efecto ruleta, ~2.3 s) y se detiene con una vibración media: la breve anticipación genera expectación compartida en la mesa y la decisión queda en manos de un árbitro neutral, no de la negociación social.
+  1. `SpeakerFocusDuel` en _Debate Absurdo_ (alternancia visual de foco que designa automáticamente si inicia el _Defensor_ o el _Detractor_). El foco salta 8 veces entre ambas tarjetas con retardos crecientes (efecto ruleta, ~0.9 s) y se detiene con una vibración media: la breve anticipación genera expectación compartida en la mesa y la decisión queda en manos de un árbitro neutral, no de la negociación social.
   2. **Careo de 13 s en _Señalados_** (`SenaladosDiscussionScreen`): tras el voto ciego, la app plantea una pregunta directa (*"¿Quieren justificar su voto? ¿Alguien quiere justificar su inocencia?"*) y un reloj corto y visible (*"Tienen 13s"*). El plazo breve crea urgencia y baja el costo de hablar primero: no hay que sostener una exposición larga. Como el más señalado aún no se revela, todos hablan desde la misma incertidumbre. El consenso *Listo para revelar* permite cortar el careo si no hay nada que discutir.
 - **Detonantes (_Prompts_):**
   - **Señales hápticas no intrusivas:** Al expirar el tiempo de debate (`00:00`), el teléfono emite una vibración intensa (`HapticFeedback.heavyImpact()`), notificando el cambio de fase sin exigir que los jugadores miren constantemente el reloj.

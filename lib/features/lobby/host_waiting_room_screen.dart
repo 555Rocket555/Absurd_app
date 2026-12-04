@@ -7,10 +7,11 @@ import '../../core/widgets/brutalist_card.dart';
 import '../../core/widgets/exit_confirm_dialog.dart';
 import '../../core/widgets/players_lobby_card.dart';
 import '../game_router/room_state_router.dart';
-import 'data/mock_lobby_controller.dart';
+import 'data/lobby_controller.dart';
+import 'widgets/vigilante_sala.dart';
 
 class HostWaitingRoomScreen extends StatelessWidget {
-  final MockLobbyController controller;
+  final LobbyController controller;
 
   const HostWaitingRoomScreen({super.key, required this.controller});
 
@@ -24,8 +25,9 @@ class HostWaitingRoomScreen extends StatelessWidget {
     );
 
     if (shouldClose && context.mounted) {
-      controller.reiniciar();
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      final navigator = Navigator.of(context);
+      await controller.salir();
+      navigator.popUntil((route) => route.isFirst);
     }
   }
 
@@ -54,10 +56,11 @@ class HostWaitingRoomScreen extends StatelessWidget {
         if (didPop) return;
         _confirmCloseRoom(context);
       },
-      child: ListenableBuilder(
-        listenable: controller,
-        builder: (context, _) {
-          final bool canStart = controller.jugadores.length >= 3;
+      child: VigilanteSala(
+        controller: controller,
+        builder: (context) {
+          final bool canStart =
+              controller.jugadores.length >= controller.minJugadores;
 
           return Scaffold(
             body: SafeArea(
@@ -146,26 +149,30 @@ class HostWaitingRoomScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 16),
                           PlayersLobbyCard(players: controller.jugadores),
-                          const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            onPressed: controller.simularJugadorEntrando,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.obsidian,
-                              side: const BorderSide(
-                                color: AppColors.obsidian,
-                                width: 2,
+                          if (controller.esSimulacion) ...[
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              onPressed: controller.simularJugadorEntrando,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.obsidian,
+                                side: const BorderSide(
+                                  color: AppColors.obsidian,
+                                  width: 2,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
                               ),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
+                              icon: const Icon(Icons.person_add_alt_1_rounded),
+                              label: const Text(
+                                'Simular entrada de jugador (Prueba UI)',
+                                style: TextStyle(fontWeight: FontWeight.w800),
                               ),
                             ),
-                            icon: const Icon(Icons.person_add_alt_1_rounded),
-                            label: const Text(
-                              'Simular entrada de jugador (Prueba UI)',
-                              style: TextStyle(fontWeight: FontWeight.w800),
-                            ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -175,7 +182,7 @@ class HostWaitingRoomScreen extends StatelessWidget {
                     child: BrutalistButton(
                       label: canStart
                           ? 'Comenzar Partida'
-                          : 'Esperando jugadores (mín. 3)',
+                          : 'Esperando jugadores (mín. ${controller.minJugadores})',
                       onPressed: canStart
                           ? () {
                               // Última navegación imperativa permitida: a partir

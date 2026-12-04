@@ -1,8 +1,18 @@
-# ABSURD APP
+# Absurd APP
 
-**Tecnología convivencial, fricción moral y autopsia filosófica.**
+Juego de interacción social para móviles, multijugador y presencial, con un LLM como _Game Master_. Partidas de 5 rondas para **3 a 11 personas** reunidas en la misma habitación.
 
-**Absurd APP** Funciona como un árbitro incómodo que obliga a quienes comparten una habitación a dejar el dispositivo unos momentos sobre la mesa, mirarse a los ojos y defender en voz alta posturas moralmente indefendibles.
+> Toda la base de código (identificadores, interfaz, comentarios y documentación) está en español.
+
+---
+
+## 1. Descripción
+
+**Absurd APP** es un juego de interacción social móvil y multijugador local para **3 a 11 amigos** reunidos en persona. Actúa como un árbitro incómodo: obliga a quienes comparten una habitación a dejar el dispositivo unos momentos sobre la mesa, mirarse a los ojos y defender en voz alta posturas moralmente indefendibles, o señalar quién podría ser el protagonista de una situación igual de indefendible.
+
+Cada partida tiene 5 rondas, que alternan dos modos de juego (_Debate Absurdo_ y _Señalados_) sobre seis temáticas éticas y psicológicas. Al final, cada jugador recibe un diagnóstico satírico. Solo el protagonista de la partida descubre en su carta el marco filosófico detrás de su comportamiento.
+
+### Justificación
 
 La idea surge con la intención de disminuir el impacto negativo de la tecnología en las interacciones humanas. Es evidente para la mayoría de las personas que las formas de interacción en los eventos sociales han cambiado a lo largo de los años. Con la adopción de los dispositivos móviles como accesorios multifuncionales indispensables en el día a día, resulta difícil pedirle a una persona que ignore las notificaciones para prestar atención al momento presente.
 
@@ -16,208 +26,450 @@ Al concluir la sesión, la aplicación abandona toda cortesía y entrega a cada 
 
 ---
 
-Alternativa corta:
-Absurd App nace para contrarrestar el efecto de la tecnología sobre las interacciones humanas. En los eventos sociales, los móviles y las notificaciones nos sacan del presente; las conversaciones se vuelven tendencias efímeras que empobrecen la diversidad cultural y dejan fuera la profundidad, el pensamiento crítico, los vínculos y lo que nos hace humanos. La app propone lo contrario: un momento absurdo para mirar alrededor, cuestionarnos y conversar sobre lo inherentemente humano; quitarnos por un rato la máscara y el velo de lo popular para disfrutar más de los demás.
+## 2. Arquitectura y stack
+
+### Stack tecnológico
+
+| Capa                          | Tecnología                                                                                                                                                          |
+| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Interfaz y lógica             | **Flutter** (Material) y **Dart** `^3.13.1`                                                                                                                         |
+| Sincronización en tiempo real | **Firebase Realtime Database** (`firebase_core ^5.2.0`, `firebase_database ^13.1.0`)                                                                                |
+| Identidad de jugador          | Identificador local por dispositivo generado por `FirebaseRoomService` (la app **no** usa Firebase Authentication; el acceso se controla con `database.rules.json`) |
+| Inferencia principal          | **Groq Cloud**: `openai/gpt-oss-120b`, con reintento en `openai/gpt-oss-20b`                                                                                        |
+| Inferencia de respaldo        | **OpenRouter**: `openrouter/free`                                                                                                                                   |
+| Red y compartir               | `http ^1.6.0`, `share_plus ^13.3.1`, `path_provider ^2.1.6`                                                                                                         |
+| Herramientas de desarrollo    | `flutter_lints ^6.0.0`, `flutter_launcher_icons ^0.14.4`                                                                                                            |
+
+### Arquitectura _host-authoritative_
+
+No hay servidor backend. Cada sala es un árbol JSON aislado en `/salas/{pin}` (PIN de 4 dígitos), con los nodos `config`, `estado`, `jugadores`, `rondas/{1..5}` y `diagnostico_final`.
+
+- **El anfitrión (host) es la autoridad.** Es el único que avanza la máquina de estados, escribe `estado`, el contenido de `rondas` y `diagnostico_final`, y ejecuta las **11 llamadas remotas** de cada partida: 2 por ronda (dilema y veredicto) más 1 diagnóstico final.
+- **Los invitados** escuchan `/salas/{pin}` en tiempo real y solo escriben sus propias hojas: `jugadores/{id}`, `rondas/{n}/votos/{id}` y `rondas/{n}/listos/{id}`.
+- **La navegación la dirige el estado.** `RoomStateRouter` es un `StreamBuilder` sobre `PartidaController.cambios` que elige la pantalla según `modo_ronda_actual` y `fase_actual`. Las pantallas de juego nunca llaman a `Navigator.push`.
+- **Los temporizadores no se escriben cada segundo.** El host publica solo `tiempo_inicio_fase` (Unix ms) y cada dispositivo calcula localmente el tiempo restante.
+- **Generación por ronda.** Al iniciar, los modos, roles y turnos de las 5 rondas se planifican de forma determinista. El LLM genera el dilema de la ronda 1, y cada dilema siguiente se precarga durante `resultados_ronda`.
+
+### Cascada de inferencia, resiliencia y trazabilidad
+
+```text
+Groq openai/gpt-oss-120b
+   └─(429, 5xx o FormatException)→ Groq openai/gpt-oss-20b
+        └─(falla)→ OpenRouter openrouter/free
+             └─(falla o sin claves)→ _BancoLocal (offline, síncrono)
+```
+
+- **Parámetros:** temperatura `0.75`, _timeout_ de `10 s` por llamada y `response_format: json_object` solo en Groq.
+- **Tope de tokens:** `2048` para dilemas y veredictos y `3072` para el diagnóstico (`maxTokensDiagnostico`).
+- **Validación:** toda respuesta se valida (JSON, longitudes y filtro `_teoria` contra filósofos y jerga académica en las rondas). Si no pasa, se descarta y se baja un nivel en la cascada.
+- **Trazabilidad:** cada respuesta lleva un `MetaLlm` (proveedor, modelo y latencia), que se publica en Firebase como `meta_llm`.
+- **Etiqueta de depuración:** en `kDebugMode`, el widget `EtiquetaOrigenIa` muestra el origen como insignia: `GROQ · 120B · 680ms`, `OPENROUTER · …` o `BANCO LOCAL`.
 
 ---
 
----
-
-## Arquitectura y Stack Tecnológico
-
-- **Cliente Móvil (Frontend):** Desarrollado en **Flutter (Dart)**
-
-- **Exportación de cartas:** `RepaintBoundary` → PNG (`share_card_service.dart`), con `path_provider` para el archivo temporal y `share_plus` para la hoja nativa de compartir.
-
-- **Sincronización de Estado (Backend):** **Firebase Realtime Database**.
-
-- **Motor Narrativo (LLM):** Integración con API de Modelos de Lenguaje (LLM) con validación estricta de esquema JSON para generar dilemas contextuales, emitir veredictos de ronda y clasificar a cada jugador dentro de un catálogo cerrado de 16 arquetipos filosóficos.
-
----
-
-## Mecánicas de Interacción
-
-1. **Modo A — Debate Absurdo (Flujo Bifurcado):** El sistema divide a la sala en _Defensor_, _Detractor_ y _Público_. Los debatientes reciben posturas radicalmente opuestas que deben sostener a muerte.
-   Durante la discusión oral, la pantalla entra en modo de bloqueo cromático (_Obsidian_) con una capa interactiva _Hold-to-Reveal_ que oculta las instrucciones a simple vista y solo las revela mientras el propietario mantiene el dedo presionado sobre su dispositivo.
-2. **Modo B — Señalados (Flujo Lineal):** Todo el grupo enfrenta simultáneamente un dilema relacional o ético. Cada jugador emite primero un voto ciego (sin poder votarse a sí mismo) para señalar al integrante de la mesa que mejor encaja en la premisa. Después se revela al más señalado, la app sortea quién explica su voto primero y empieza la discusión presencial.
-3. **Cierre y Diagnóstico:** Al completar las cinco rondas, el sistema cruza el historial de victorias argumentativas contra los señalamientos recibidos para asignar un arquetipo satírico exportable en formato de imagen.
-
----
-
-## Estructura del Proyecto
-
-La arquitectura del repositorio separa la documentación, los recursos gráficos y el código fuente organizado por responsabilidades funcionales:
+## 3. Estructura del proyecto
 
 ```text
 absurd_app/
-├── docs/                                  # Documentación técnica del proyecto
-│   ├── 01_especificacion_pantallas.md       # Idea funcional y visual de las 15 pantallas
-│   ├── 02_esquema_firebase_fsm.md           # JSON en Firebase y Máquina de Estados Finitos
-│   ├── 03_prompts_game_master.md            # Prompts estructurados y reglas de salida del LLM
-│   └── 04_justificacion_hci.md              # Fundamentación teórica (Interacción Humano-Computadora)
-│
-├── assets/                                # Recursos estáticos declarados en pubspec.yaml
-│   ├── icons/                               # Íconos vectoriales simples en formato SVG
-│   └── images/                              # Ilustraciones editoriales PNG (3x) con canal alfa
-│       ├── pensadores/                      # 14 retratos de pensadores: categorías e ilustraciones de lobby/partida
-│       ├── personajes/                      # SOLO las 16 cartas del diagnóstico final
-│       └── ui/                              # Ilustraciones de interfaz (cabecera, temporizador Sísifo)
-│
+├── analysis_options.yaml
+├── CLAUDE.md
+├── database.rules.json
+├── env.example.json
+├── env.json                    # local, ignorado por Git
+├── firebase.json
+├── pubspec.lock
+├── pubspec.yaml
+├── README.md
+├── android/
+│   └── app/google-services.json   # local, ignorado por Git
+├── ios/  linux/  macos/  web/  windows/
+├── assets/
+│   └── images/
+│       ├── logo_app.png           # solo para flutter_launcher_icons
+│       ├── pensadores/            # 14 retratos
+│       └── personajes/            # 16 cartas de arquetipo
+├── docs/
+│   ├── 01_especificacion_pantallas.md
+│   ├── 02_esquema_firebase_fsm.md
+│   ├── 03_prompts_game_master.md
+│   └── 04_justificacion_hci.md
 ├── lib/
-│   ├── main.dart                          # Punto de entrada, inicialización de Firebase y MaterialApp
-│   │
-│   ├── core/                              # Núcleo transversal de diseño, constantes y widgets base
+│   ├── main.dart
+│   ├── firebase_options.dart
+│   ├── core/
 │   │   ├── constants/
-│   │   │   ├── app_colors.dart            # Paleta oficial (#BCBDF0, #1D1D1F, #FAF5F0)
-│   │   │   ├── game_categories.dart       # Catálogo de las 6 categorías temáticas (retratos de pensadores/)
-│   │   │   ├── thinker_avatars.dart       # Catálogo de los 14 pensadores (ilustraciones)
-│   │   │   ├── player_avatar_colors.dart  # Paleta de 8 colores EXCLUSIVA del fondo de PlayerAvatarIcon
-│   │   │   ├── app_info_content.dart      # Textos editables de "Acerca de este juego" y "Desarrolladores"
-│   │   │   └── diagnosis_catalog.dart     # Mapeo cerrado de los 16 personaje_id a assets y autores
 │   │   ├── theme/
-│   │   │   └── app_theme.dart             # Configuración tipográfica y estilos globales de bordes
-│   │   └── widgets/                       # Componentes neobrutalistas reutilizables en toda la app
-│   │       ├── brutalist_card.dart        # Contenedor estándar con borde grueso y sombra sólida
-│   │       ├── brutalist_button.dart      # Botón tipo píldora en variantes Obsidian y Cream
-│   │       ├── segmented_round_bar.dart   # Indicador superior de progreso (5 bloques + modo activo)
-│   │       ├── hold_to_reveal_card.dart   # Capa de privacidad táctil (Listener multi-puntero)
-│   │       ├── player_avatar_icon.dart    # Avatar vectorial del jugador (CustomPainter, color por jugador)
-│   │       ├── aparicion_animada.dart     # Entrada escalonada (AnimatedOpacity + AnimatedSlide)
-│   │       └── exit_confirm_dialog.dart   # Modales de confirmación para PopScope y cierre de sala
-│   │
-│   ├── models/                            # Estructuras de datos tipadas (serialización fromJson/toJson)
-│   │   ├── room_model.dart                  # Representación del nodo /salas/{pin}, config y estado
-│   │   ├── player_model.dart                # Datos del participante, rol actual y métricas acumuladas
-│   │   ├── round_model.dart                 # Estructura de ronda, posturas, votos y veredicto IA
-│   │   └── diagnosis_model.dart             # Modelo de carta coleccionable del diagnóstico final
-│   │
-│   ├── services/                          # Capa de comunicación externa y lógica de negocio
-│   │   ├── firebase_room_service.dart       # Gestión de salas, validación de PIN, votos y limpieza
-│   │   ├── llm_game_master_service.dart     # Cliente Groq → OpenRouter → banco local (3 prompts, JSON validado)
-│   │   └── share_card_service.dart          # Renderizado de widget a PNG y hoja nativa de compartir
-│   │
-│   └── features/                          # Módulos de interfaz divididos por flujo de usuario
-│       ├── game_router/
-│       │   ├── data/
-│       │   │   └── mock_partida_controller.dart # Controlador simulado de la partida (ambos modos)
-│       │   └── room_state_router.dart     # Raíz que elige pantalla por (modo_ronda_actual, fase_actual)
-│       ├── lobby/                         # Grupo 1: Entrada, creación y salas de espera
-│       │   ├── home_screen.dart           # Pantalla principal (Crear Sala / Unirse a Sala)
-│       │   ├── host_setup_screen.dart     # Configuración de sala, categorías, modos y tiempo
-│       │   ├── host_waiting_room_screen.dart    # Sala de espera del anfitrión con PIN y control de inicio
-│       │   ├── player_join_screen.dart    # Formulario de ingreso mediante PIN de 4 dígitos
-│       │   └── player_waiting_room_screen.dart  # Sala de espera del invitado con resumen de reglas
-│       ├── debate/                        # Grupo 2: Flujo bifurcado del modo Debate Absurdo
-│       │   ├── widgets/
-│       │   │   └── debate_role_visuals.dart     # Título, instrucción e ilustración de cada rol
-│       │   ├── debate_role_screen.dart    # Modal de ayuda, dilema → rol → duelo escalonados y auto-inicio en 7 s
-│       │   ├── debate_timer_screen.dart   # Cronómetro con Hold-to-Reveal por rol (postura / dilema + consejos)
-│       │   └── debate_decision_screen.dart # Votación del público y pantalla de espera de debatientes
-│       ├── senalados/                     # Grupo 3: Flujo lineal del modo Señalados
-│       │   ├── senalados_voting_screen.dart     # Modal de ayuda, dilema → candidatos → botón escalonados y voto ciego
-│       │   └── senalados_discussion_screen.dart # Careo sin spoiler: VOTOS EMITIDOS, 13 s y consenso Listo
-│       ├── shared_round/                  # Vistas compartidas entre ambos modos de juego
-│       │   └── round_results_screen.dart  # Conteo de votos/señalamientos, veredicto IA y cierre tras ronda 5
-│       └── diagnosis/                     # Grupo 4: Resolución filosófica de la partida
-│           ├── data/
-│           │   └── mock_diagnosis_controller.dart # Diagnóstico simulado: 1 protagonista con carta + veredictos breves
-│           ├── final_diagnosis_screen.dart      # Scroll vertical: carta protagonista, exportación y resto de la mesa
-│           └── widgets/
-│               └── trading_card_widget.dart     # Anatomía visual de la carta coleccionable
-│
-└── pubspec.yaml                           # Declaración de dependencias y rutas de assets
+│   │   └── widgets/
+│   ├── features/
+│   │   ├── game_router/   (+ data/)
+│   │   ├── lobby/         (+ data/, widgets/)
+│   │   ├── debate/        (+ widgets/)
+│   │   ├── senalados/
+│   │   ├── shared_round/
+│   │   └── diagnosis/     (+ data/, widgets/)
+│   └── services/
+└── test/
+    ├── support/backend_en_memoria.dart
+    ├── debate_flow_test.dart
+    ├── diagnosis_flow_test.dart
+    ├── firebase_multijugador_test.dart
+    ├── llm_game_master_service_test.dart
+    ├── partida_grande_test.dart
+    ├── senalados_flow_test.dart
+    └── widget_test.dart
 ```
 
 ---
 
-### Avatares de jugador (`PlayerAvatarIcon`)
+## 4. Descripción específica de archivos, carpetas y contenido
 
-- Los jugadores no usan imágenes: `PlayerAvatarIcon` (`lib/core/widgets/player_avatar_icon.dart`) dibuja con `CustomPainter` un círculo con contorno `Obsidian` (2.5 px), relleno del color del jugador y un busto minimalista `Cream` delineado en `Obsidian` (2 px). Acepta `size` (24, 36, 48, 64…) y escala los trazos.
-- **Paleta exclusiva de avatares** (`PlayerAvatarColors`, `lib/core/constants/player_avatar_colors.dart`): rosa pastel `#F4A6C0`, amarillo cálido `#FFD166`, verde menta `#6BCB77`, coral `#FF7B54`, azul cielo `#74C0FC`, lavanda `#BCBDF0`, morado suave `#C792EA` y obsidiana `#1D1D1F`. Es la **única** excepción a la restricción cromática y solo vale para el relleno de `PlayerAvatarIcon`.
-- Cada jugador que entra recibe el primer índice libre (`avatarColorIndex`, único por sala), que se guarda en `/jugadores/{uid}/avatar_color_index`.
+### `/docs`
 
-### Flujo de Debate Absurdo (resumen)
+Los documentos de diseño son la especificación del proyecto y se mantienen sincronizados con el código. Conviene leerlos antes de modificar un área.
 
-- **`DebateRoleScreen`:** al entrar se abre solo el modal de ayuda del modo, con la casilla **"No volver a mostrar"** (preferencia de sesión en `MockPartidaController.ocultarAyudaDebate`; el `?` manual sigue disponible). Al cerrarlo aparecen escalonados *El dilema* → 750 ms → *Tu rol* → 750 ms → *¿Quién abre el debate?* (el duelo resalta al primer orador a los 900 ms). Entonces el anfitrión ve **"Iniciar debate (7s)"**: cuenta regresiva de 7 s que avanza sola a `debate` al llegar a 0 (o antes, si se pulsa) y se pausa mientras el `?` está abierto. La postura **ya no** se muestra aquí.
-- **`DebateTimerScreen`:** todos los jugadores tienen la misma superficie Hold-to-Reveal expandida. Defensor/Detractor revelan su **postura secreta**; el Público revela el **dilema** y tres **consejos de jurado** fijos (*"Elige a quien argumenta mejor, no a quien tiene razón."*, *"Si alguien acapara más tiempo del debido, párenlo."*, *"Premia la creatividad para sostener lo indefendible."*).
+| Documento                                                               | Contenido                                                                                                                                                                                            |
+| :---------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`01_especificacion_pantallas.md`](docs/01_especificacion_pantallas.md) | Cada pantalla, funcional y visualmente: lobby, roles, debate, votación, careo, resultados y diagnóstico. Incluye el árbol del proyecto, el catálogo de widgets y las reglas de _layout_ a 360 × 640. |
+| [`02_esquema_firebase_fsm.md`](docs/02_esquema_firebase_fsm.md)         | Árbol JSON de Realtime Database, quién escribe cada nodo, la máquina de estados (fases y transiciones), la rotación de roles 1 vs. 1 / 2 vs. 2 y las reglas de `database.rules.json`.                |
+| [`03_prompts_game_master.md`](docs/03_prompts_game_master.md)           | Los tres _system prompts_ (copia literal del código), los contratos JSON, las temáticas, la validación, el filtro `_teoria`, la cascada de modelos y el banco local.                                 |
+| [`04_justificacion_hci.md`](docs/04_justificacion_hci.md)               | Fundamentos de Interacción Humano-Computadora: _phubbing_, tecnología convivencial, voto ciego, interfaz efímera y decisiones de diseño ético.                                                       |
 
-### Flujo de Señalados y cierre (resumen)
+### `/lib`
 
-- **`SenaladosVotingScreen`:** mismo onboarding que el debate: modal automático con *"No volver a mostrar"* (`ocultarAyudaSenalados`) y aparición escalonada dilema → 750 ms → candidatos → 750 ms → botón de voto.
-- **`SenaladosDiscussionScreen` (careo sin spoiler):** dilema arriba, bloque `VOTOS EMITIDOS` con *"¿Quieren justificar su voto?…"*, *"Este es el momento"* y el reloj **"Tienen 13s"**. Se revela en `RoundResultsScreen` cuando toda la mesa pulsa **"Listo para revelar (x de N listos)"** o cuando el reloj llega a 0 s.
-- **`FinalDiagnosisScreen`:** **1 protagonista por partida** (mayor debates ganados + señalamientos) recibe la carta coleccionable con personaje; el resto aparece en **"EL RESTO DE LA MESA"** con `SIN ARQUETIPO • PERFIL BAJO` y un comentario satírico breve.
+#### `lib/core/`
 
-### Regla de assets
+Piezas compartidas por todas las pantallas.
 
-- `assets/images/pensadores/`: 14 retratos en tinta negra (fondo transparente). Se usan para categorías, el fondo del Home y cualquier ilustración del lobby o la partida (incluido el pensador rotativo de *"EL PÚBLICO DELIBERA"*). **Ya no** son avatares de jugador.
-- `assets/images/personajes/`: reservada **exclusivamente** para las 16 cartas del diagnóstico final (`DiagnosisCatalog`, `FinalDiagnosisScreen`, `TradingCardWidget`).
+- **`constants/`**
+  - `app_colors.dart`: la paleta única. `lavender #BCBDF0`, `obsidian #1D1D1F` y `cream #FAF5F0`.
+  - `game_categories.dart`: las **6 categorías** temáticas y su pensador vinculado.
+  - `thinker_avatars.dart`: los **14 pensadores oficiales** con sus retratos.
+  - `diagnosis_catalog.dart`: `DiagnosisCatalog`, el catálogo cerrado de **16 arquetipos** del diagnóstico final.
+  - `player_avatar_colors.dart`: los 8 colores de avatar de jugador, reutilizados de forma cíclica a partir del noveno jugador.
+  - `app_info_content.dart`: los textos de ayuda.
+- **`theme/app_theme.dart`:** el tema Material neobrutalista (bordes gruesos y sombras sólidas desplazadas, sin degradados ni desenfoques).
+- **`widgets/`:** componentes reutilizables.
+  - `BrutalistCard` y `BrutalistButton`.
+  - `PensadorRotativo`: medallón que rota entre retratos, opcionalmente en reversa.
+  - `HoldToRevealCard`: postura secreta que solo se ve al mantener pulsado.
+  - `EtiquetaOrigenIa`: origen del LLM, visible solo en _debug_.
+  - `CargaGameMasterScreen` (`carga_game_master.dart`), `DilemaCard`, `SegmentedRoundBar`, `PlayersLobbyCard`, `PlayerAvatarIcon`, `EsperandoVotosCard`, `SelloSeleccionado`, `ExitConfirmDialog`, entre otros.
+
+#### `lib/features/`
+
+Módulos organizados por flujo.
+
+| Módulo          | Contenido                                                                                                                                                                                                                                                                                                          |
+| :-------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lobby/`        | `home_screen`, `host_setup_screen` (nombre, categorías, modos y tiempo), `host_waiting_room_screen` y `player_waiting_room_screen` para salas de 3 a 11, y `player_join_screen` (PIN y alias). En `data/`: la interfaz `LobbyController` y sus implementaciones `FirebaseLobbyController` y `MockLobbyController`. |
+| `game_router/`  | `room_state_router` (navegación reactiva y `PopScope` único durante la partida). En `data/`: `PartidaController` (motor de la máquina de estados compartido), `FirebasePartidaController` y `MockPartidaController`.                                                                                               |
+| `debate/`       | Flujo _Debate Absurdo_ 1 vs. 1 o 2 vs. 2: `debate_role_screen`, `debate_timer_screen` ("TELÉFONOS ABAJO.") y `debate_decision_screen`.                                                                                                                                                                             |
+| `senalados/`    | Flujo _Señalados_: `senalados_voting_screen` (voto ciego) y `senalados_discussion_screen` (careo).                                                                                                                                                                                                                 |
+| `shared_round/` | `round_results_screen`: marcador, ganador y veredicto del Game Master.                                                                                                                                                                                                                                             |
+| `diagnosis/`    | `final_diagnosis_screen`, `TradingCardWidget` (carta del protagonista) y `MockDiagnosisController` (métricas y protagonista). Exporta la carta como PNG.                                                                                                                                                           |
+
+#### `lib/services/`
+
+- `llm_game_master_service.dart`: `LlmGameMasterService`. Contiene los tres prompts, las temáticas, el filtro `_teoria`, la cascada Groq → OpenRouter → `_BancoLocal` y `MetaLlm`.
+- `firebase_room_service.dart`:
+  - `FirebaseRoomService`: crea y une salas, aplica el cupo de 3 a 11, publica y elimina salas y registra `onDisconnect`.
+  - `BackendSala`: abstracción del acceso a la base de datos que permite sustituir Firebase por un backend en memoria en las pruebas.
+- `share_card_service.dart`: `ShareCardService`. Captura un widget como PNG (`pixelRatio` 3.0) y lo comparte con `share_plus`.
+
+#### `lib/firebase_options.dart`
+
+`DefaultFirebaseOptions`, generado con **FlutterFire CLI**. Tiene configuración para Android, iOS y Web. En macOS, Windows y Linux lanza `UnsupportedError`, lo que activa el modo simulación.
+
+#### `lib/main.dart`
+
+Punto de entrada. Inicializa Firebase con `DefaultFirebaseOptions.currentPlatform` y usa `FirebaseLobbyController`. Si la inicialización falla (plataforma sin configuración o error de red o servicio), registra el motivo con `debugPrint` y arranca con `MockLobbyController` (modo simulación).
+
+### `/test`
+
+| Archivo                             | Cobertura                                                                                                                                                                                                           |
+| :---------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `support/backend_en_memoria.dart`   | `ArbolEnMemoria` y `ClienteEnMemoria`: un `BackendSala` en memoria para probar flujos de Firebase sin red.                                                                                                          |
+| `debate_flow_test.dart`             | Flujo completo de _Debate Absurdo_: roles, temporizador, Hold-to-Reveal, votación, resultados, `HomeScreen` y _layouts_ en varios tamaños.                                                                          |
+| `diagnosis_flow_test.dart`          | Protagonista, desempates, carta y comentarios secundarios del diagnóstico final.                                                                                                                                    |
+| `firebase_multijugador_test.dart`   | Varios "teléfonos" sobre el árbol en memoria: PIN, cupo de 11 (rechazo del jugador 12), partida completa en la que los invitados solo escriben sus hojas y nunca llaman al LLM, y ronda 2 vs. 2 con 7 dispositivos. |
+| `llm_game_master_service_test.dart` | Cascada de modelos, contratos JSON, validaciones, filtro `_teoria`, banco local y sincronía entre catálogo, perfiles y assets.                                                                                      |
+| `partida_grande_test.dart`          | Mesas de 3 a 11: plan 1 vs. 1 / 2 vs. 2, rotación, victoria por dupla y _layouts_ a 360 × 640 con 11 jugadores.                                                                                                     |
+| `senalados_flow_test.dart`          | Flujo de _Señalados_: voto ciego, careo y resultados.                                                                                                                                                               |
+| `widget_test.dart`                  | Prueba de humo de arranque (`AbsurdApp smoke test`).                                                                                                                                                                |
+
+### Archivos de configuración y raíz
+
+| Archivo                 | Propósito                                                                                                                                                                                                                                                                                                                                                                                                     |
+| :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `analysis_options.yaml` | Incluye `package:flutter_lints/flutter.yaml` y excluye del análisis `build/` y las carpetas de plataforma (`android/`, `ios/`, `web/`, `windows/`, `macos/`, `linux/`).                                                                                                                                                                                                                                       |
+| `CLAUDE.md`             | Guía del repositorio para asistentes de código: comandos, estado actual, arquitectura y convenciones del equipo.                                                                                                                                                                                                                                                                                              |
+| `database.rules.json`   | Reglas de seguridad y validación de Realtime Database. Permiten PIN `1000`–`9999`; solo se crea una sala en fase `lobby` con su host; solo se dan de alta jugadores durante el `lobby`; alias de 1 a 20 caracteres; `avatar_color_index` entre 0 y 7; votos de una sola escritura durante `votacion`; `listos` durante `careo`. El cupo de 11 lo aplica el cliente, porque las reglas no pueden contar hijos. |
+| `env.example.json`      | Plantilla de claves: `GROQ_API_KEY` y `OPENROUTER_API_KEY`. Opcionalmente admite `GROQ_MODEL`.                                                                                                                                                                                                                                                                                                                |
+| `env.json`              | **Archivo local, ignorado por Git.** Contiene las claves reales y se pasa con `--dart-define-from-file=env.json`.                                                                                                                                                                                                                                                                                             |
+| `firebase.json`         | Configuración de Firebase CLI. Apunta las reglas de la base de datos a `database.rules.json`.                                                                                                                                                                                                                                                                                                                 |
+| `pubspec.yaml`          | Metadatos (`version: 1.0.0+1`), SDK, dependencias, assets y configuración de `flutter_launcher_icons`.                                                                                                                                                                                                                                                                                                        |
+| `pubspec.lock`          | Versiones exactas resueltas de las dependencias.                                                                                                                                                                                                                                                                                                                                                              |
+| `README.md`             | Este documento.                                                                                                                                                                                                                                                                                                                                                                                               |
+
+Además:
+
+- **`/assets`:** imágenes de la app; ver la §6.
+- **`android/app/google-services.json`:** configuración de Firebase para Android. **Archivo local, ignorado por Git.** El plugin `com.google.gms.google-services` lo exige para compilar en Android.
 
 ---
 
-## Configuración de Prompts y Flujo del Game Master (IA)
+## 5. Dependencias, requisitos y ejecución local
 
-### Mapa de archivos
+### Dependencias y requisitos del entorno
 
-| Ruta | Qué se configura |
-| :--- | :--------------- |
-| `lib/services/llm_game_master_service.dart` | System prompts de `generarRonda` (`promptRonda`), `generarVeredictoRonda` (`promptVeredicto`) y `generarDiagnosticoFinal` (`promptDiagnostico`); mapa operativo de las 6 temáticas (`tematicas`); ejemplos *few-shot* de cada modo dentro de `promptRonda`; perfiles conductuales de los personajes (`perfilesPersonaje`); parámetros del modelo (`temperatura`, `timeout`, `maxTokens`, modelos de Groq y OpenRouter); reglas de validación (`validarRonda`, límites `maxDilema`, `maxDilemaSenalados`, `maxPostura`, `maxVeredicto`, `maxDiagnostico`, `maxComentario`, filtro de filósofos y términos académicos) y banco local de respaldo (`_BancoLocal`). |
-| `lib/core/constants/diagnosis_catalog.dart` | Catálogo cerrado de los 16 `personaje_id` (`DiagnosisCatalog.characters`): título, filósofo, marco teórico, descripción de respaldo y ruta del PNG en `assets/images/personajes/<id>.png`. El prompt de diagnóstico construye su lista de IDs a partir de este mapa. |
-| `env.json` / `env.example.json` | `GROQ_API_KEY`, `GROQ_MODEL` (opcional; por defecto `openai/gpt-oss-120b`) y `OPENROUTER_API_KEY`. `env.json` está ignorado por git y se inyecta con `--dart-define-from-file=env.json`; `env.example.json` es la plantilla versionada, sin claves reales. |
-| `docs/03_prompts_game_master.md` | Documentación vigente de los prompts (copia literal), contratos JSON de entrada y salida, temáticas, reglas de validación y jerarquía de respaldo. |
+| Requisito | Versión                                                                   |
+| :-------- | :------------------------------------------------------------------------ |
+| Dart SDK  | `^3.13.1` (restricción de `environment.sdk` en `pubspec.yaml`)            |
+| Flutter   | Canal _stable_ con Dart 3.13.1 o superior (verificado con Flutter 3.47.1) |
 
-**Sincronización obligatoria.** Cualquier cambio manual en los prompts, en las temáticas o en los `personaje_id` debe reflejarse en el mismo cambio en `lib/core/constants/diagnosis_catalog.dart` y en `docs/03_prompts_game_master.md`. Un ID nuevo o renombrado también requiere su PNG en `assets/images/personajes/` y su entrada en `perfilesPersonaje`. Las pruebas de `test/llm_game_master_service_test.dart` fallan si el catálogo y `perfilesPersonaje` divergen, o si las temáticas no coinciden con `GameCategories`.
+Dependencias principales (`pubspec.yaml`):
 
-### Qué hace la aplicación con las respuestas del modelo
+| Paquete                                             | Uso                               |
+| :-------------------------------------------------- | :-------------------------------- |
+| `firebase_core ^5.2.0`, `firebase_database ^13.1.0` | Salas en tiempo real              |
+| `http ^1.6.0`                                       | Llamadas a Groq y OpenRouter      |
+| `share_plus ^13.3.1`, `path_provider ^2.1.6`        | Exportar y compartir la carta PNG |
+| `flutter_lints ^6.0.0` (dev)                        | Reglas de análisis                |
+| `flutter_launcher_icons ^0.14.4` (dev)              | Generar el ícono de la app        |
 
-1. **Parseo, validación y respaldo en cascada.** Cada respuesta se limpia (sin cercas Markdown), se decodifica como JSON y se valida contra su contrato: campos obligatorios, longitud máxima, formato por modo (en Señalados, pregunta que empieza con *"¿Quién de esta mesa..."* o *"¿Quién de aquí..."*; en debate, afirmación con dos posturas distintas), dilemas no repetidos y ausencia de filósofos durante las rondas. Si la llamada o la validación fallan, se pasa al siguiente eslabón: `openai/gpt-oss-120b` → `openai/gpt-oss-20b` (solo ante `429` o `5xx`) → OpenRouter (`meta-llama/llama-3.3-70b-instruct:free`, si hay clave) → banco local. Los errores HTTP se registran con `debugPrint` junto con el cuerpo de la respuesta. Sin claves configuradas, el banco local responde de inmediato y el juego funciona offline.
-2. **Precarga e inyección en las rondas.** `MockPartidaController` pide el dilema de la ronda 1 al iniciar la partida y precarga en segundo plano el de cada ronda siguiente mientras se muestran los resultados, con una sola temática por ronda y el historial de dilemas ya jugados. `dilema`, `postura_defensor` y `postura_detractor` se inyectan en las pantallas de ronda (`DebateRoleScreen`, `DebateTimerScreen`, `DebateDecisionScreen`, `SenaladosVotingScreen`, `SenaladosDiscussionScreen`). Al cerrar cada votación se pide el `veredicto`, que se muestra en `RoundResultsScreen`. Si una respuesta no ha llegado cuando hace falta, `RoomStateRouter` muestra `CargaGameMasterScreen`.
-3. **Diagnóstico final.** Flutter calcula al protagonista (mayor debates ganados + señalamientos) antes de llamar al modelo y lo envía como `protagonista_id`; el modelo solo le asigna un `personaje_id`, redacta su diagnóstico y su frase lapidaria, y escribe los comentarios de los secundarios. `MockDiagnosisController` cruza el `personaje_id` con `DiagnosisCatalog` (un ID fuera de catálogo se reemplaza por `rebelde_absurdo`) para construir la carta coleccionable: título, filósofo, PNG, rareza, número de carta y métricas calculadas en Flutter. Los demás jugadores aparecen en *"EL RESTO DE LA MESA"* con su comentario breve; a quien el modelo omita se le asigna uno del banco local.
+- **Android:** Android SDK (con `compileSdk` y `targetSdk` heredados de Flutter), `minSdk` 23 (`maxOf(flutter.minSdkVersion, 23)`), `applicationId` `com.absurdapp.absurd_app` y un dispositivo con depuración USB activa o un emulador.
+- **Linux (escritorio):** la cadena de herramientas de escritorio de Flutter: `clang`, `cmake`, `ninja-build`, `pkg-config` y `libgtk-3-dev`. Sin configuración de Firebase para Linux, la app corre en modo simulación.
+
+Para comprobar el entorno:
+
+```bash
+flutter doctor
+```
+
+### Instalación
+
+```bash
+# 1. Clonar el repositorio
+git clone <URL_DEL_REPOSITORIO> absurd_app
+cd absurd_app
+
+# 2. Instalar dependencias
+flutter pub get
+
+# 3. Crear el archivo local de claves a partir de la plantilla
+cp env.example.json env.json
+#    y editar env.json con las claves reales de Groq y OpenRouter
+```
+
+Para configurar Firebase:
+
+```bash
+# Opción A: regenerar la configuración con FlutterFire CLI
+dart pub global activate flutterfire_cli
+flutterfire configure        # actualiza lib/firebase_options.dart
+
+# Opción B: copiar manualmente el archivo de Android desde la consola de Firebase
+#   → android/app/google-services.json  (no se versiona)
+
+# Publicar las reglas de Realtime Database (requiere Firebase CLI)
+firebase deploy --only database
+```
+
+### Ejecución y despliegues
+
+**Modo debug sin credenciales.** El Game Master responde desde `_BancoLocal` y la insignia de depuración muestra `BANCO LOCAL`.
+
+```bash
+flutter run
+```
+
+**Modo debug con credenciales.** Activa la cascada Groq → OpenRouter y la insignia muestra, por ejemplo, `GROQ · 120B · 680ms`.
+
+```bash
+flutter run --dart-define-from-file=env.json
+```
+
+**Dispositivo físico conectado por USB:**
+
+```bash
+flutter devices                                            # obtener el DEVICE_ID
+flutter run -d <DEVICE_ID>                                 # sin credenciales
+flutter run -d <DEVICE_ID> --dart-define-from-file=env.json   # con credenciales
+```
+
+**Generación del `.apk`:**
+
+```bash
+flutter build apk --release --dart-define-from-file=env.json
+# Resultado: build/app/outputs/flutter-apk/app-release.apk
+```
+
+> Las claves de `env.json` quedan compiladas dentro del APK. Distribúyelo solo a personas de confianza.
+
+**Regenerar el ícono de la app** a partir de `assets/images/logo_app.png`:
+
+```bash
+dart run flutter_launcher_icons
+# v0.14.4 corrompe el proyecto de Xcode: revertir ese archivo después
+git checkout -- ios/Runner.xcodeproj/project.pbxproj
+```
+
+### Modo simulación
+
+`main.dart` cambia automáticamente a `MockLobbyController` cuando `Firebase.initializeApp` falla. Esto ocurre en dos casos:
+
+- **Escritorio sin configuración** (Linux, Windows, macOS): `DefaultFirebaseOptions` lanza `UnsupportedError`. Por ejemplo:
+
+  ```bash
+  flutter run -d linux
+  ```
+
+- **Error en la inicialización de Firebase** en cualquier plataforma.
+
+> En Android, la falta de `google-services.json` no activa el modo simulación: impide compilar, porque el plugin de Gradle lo requiere.
+
+En modo simulación:
+
+- Todo ocurre en un solo dispositivo y la partida (`MockPartidaController`) replica la misma máquina de estados en memoria.
+- El botón **"Simular entrada de jugador"** del lobby agrega jugadores simulados hasta llenar la sala (**11 jugadores**).
+- Los bots votan solos, con un retardo aleatorio, así que se puede jugar una partida completa en solitario.
+- El Game Master funciona igual: sin claves usa `_BancoLocal`, y con `--dart-define-from-file=env.json` consume la API real de Groq u OpenRouter.
+
+```bash
+flutter run -d linux --dart-define-from-file=env.json
+```
 
 ---
 
-## Requisitos Previos y Ejecución Local
+## 6. Reglas de assets
 
-### Requisitos del Entorno
+Las carpetas `pensadores/` y `personajes/` se declaran en `pubspec.yaml` y se empaquetan con la app. Todas las imágenes son PNG con nombres en `snake_case` y sin acentos.
 
-- **Flutter SDK:** Versión 3.19.0 o superior.
-- **Dart SDK:** Versión 3.3.0 o superior.
-- **Entorno de Ejecución:** Dispositivo físico Android/iOS con depuración USB habilitada, emulador configurado o entorno de escritorio nativo (Linux/macOS/Windows) para pruebas rápidas de interfaz.
-- **Credenciales de Servicios:** Archivo de configuración de Firebase (`google-services.json` para Android / `GoogleService-Info.plist` para iOS) y clave de API del proveedor LLM (requeridos una vez integrados los servicios en `lib/services/`).
+| Ruta                         | Contenido                                                                                                                                                                                                                                                                                                                                                                                                     | Uso                                                                                                                                                                                                |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `assets/images/pensadores/`  | **14 retratos** de los pensadores oficiales: `bandura`, `bauman`, `beauvoir`, `camus`, `foucault`, `greene`, `haidt`, `kant`, `kohlberg`, `marx`, `mill`, `nietzsche`, `sartre`, `schopenhauer` (`.png`).                                                                                                                                                                                                     | `ThinkerAvatars` y `GameCategories`. Medallones circulares (`IllustrationMedallion`), carruseles `PensadorRotativo` (carga del Game Master, espera y "TELÉFONOS ABAJO.") y collage de inicio.      |
+| `assets/images/personajes/`  | **16 cartas de arquetipo**, una por `personaje_id`: `abogado_diablo`, `amante_liquido`, `arquitecto_coartadas`, `calculadora_humana`, `cinico_barril`, `detective_excusas`, `martillo_sin_piedad`, `nino_estrellitas`, `operador_tranvias`, `pesimista_profesional`, `policia_moral`, `principe_sombras`, `rebelde_absurdo`, `sindicalista_caos`, `tribalista_incondicional`, `vigilante_panoptico` (`.png`). | `DiagnosisCatalog`, en la carta del protagonista del diagnóstico final.                                                                                                                            |
+| `assets/images/logo_app.png` | Ícono maestro.                                                                                                                                                                                                                                                                                                                                                                                                | Solo en tiempo de desarrollo, por `flutter_launcher_icons`, para generar los `mipmap-*` de Android y el `AppIcon` de iOS (fondo adaptativo `#BCBDF0`). **No se empaqueta** como asset de interfaz. |
 
-### Instalación y Despliegue
+Reglas:
 
-1. **Clonar el repositorio:**
-
-   ```bash
-   git clone [https://github.com/555Rocket555/Absurd_app.git](https://github.com/555Rocket555/Absurd_app.git)
-   cd Absurd_app
-   ```
-
-2. **Descargar dependencias aisladas del proyecto:**
-
-   ```bash
-   flutter pub get
-   ```
-
-3. **Configurar las claves del LLM (opcional):** copiar `env.example.json` a `env.json` (ignorado por git) y completar `GROQ_API_KEY` y, como respaldo, `OPENROUTER_API_KEY`. Sin claves, el Game Master usa su banco local y el juego funciona offline.
-
-4. **Verificar dispositivos disponibles:**
-
-   ```bash
-   flutter devices
-   ```
-
-5. **Compilar y ejecutar en modo desarrollo** (`.vscode/launch.json` ya incluye el argumento):
-   ```bash
-   flutter run --dart-define-from-file=env.json
-   ```
+- Agregar un arquetipo exige actualizar a la vez `DiagnosisCatalog`, `LlmGameMasterService.perfilesPersonaje`, el prompt de diagnóstico y `assets/images/personajes/<id>.png`. Una prueba verifica que coincidan.
+- Los avatares de jugador no usan imágenes: son vectoriales (`PlayerAvatarIcon`).
 
 ---
 
-## Convenciones de Desarrollo en Equipo
+## 7. Convenciones
 
-Para evitar colisiones en el árbol de código durante el desarrollo paralelo, cada integrante trabaja sobre ramas independientes (`feat/backend-ia`, `feat/lobby-diagnosis`, `feat/gameplay-modes`) antes de integrar cambios mediante _Pull Requests_ hacia `main`:
+- **Idioma:** español en el dominio, los identificadores (`crearSala`, `jugadores`, `modosActivos`), la interfaz, los comentarios y la documentación.
+- **Análisis estático:** `flutter_lints` (`flutter.yaml`) sin reglas adicionales. `flutter analyze` debe terminar sin incidencias.
+- **Navegación reactiva:** prohibido `Navigator.push` en las pantallas de juego activo (`features/debate/`, `features/senalados/`, `features/shared_round/`). Las fases cambian solo por cambios en `/salas/{pin}/estado`. La navegación imperativa solo se admite en el lobby.
+- **Salida segura:** toda pantalla con estado de sala activo usa `PopScope(canPop: false)`, confirma con `exit_confirm_dialog.dart` y limpia Firebase. Durante la partida, un único `PopScope` en `RoomStateRouter` cubre todas las fases.
+- **Restricción de color:** solo `AppColors` (lavanda, obsidiana y crema). Sin otros colores, sin degradados y sin sombras difuminadas. La única excepción es `PlayerAvatarColors`, usado únicamente como relleno de `PlayerAvatarIcon`. Hay que reutilizar `BrutalistCard` y `BrutalistButton` en lugar de reestilizar a mano.
+- **Diseño responsivo:** cada pantalla se valida desde **360 × 640** sin _overflow_ (incluidas mesas de 11 jugadores), con desplazamiento o `FittedBox` cuando el contenido crece.
+- **Recursos con ciclo de vida:** todo `Timer`, `StreamSubscription` y controlador se cancela o libera en `dispose()`.
+- **Pruebas:** `flutter test` cubre los flujos completos, Firebase en memoria y el servicio LLM sin red (sin claves, el banco local responde de forma síncrona).
+- **Credenciales fuera de Git:** `.gitignore` excluye `env.json` y `android/app/google-services.json`.
+- **Flujo de trabajo:** el trabajo se hace en ramas de funcionalidad (`feat/backend-ia`, `feat/lobby-diagnosis`, `feat/gameplay-modes`) y se integra en `main` mediante _pull requests_.
 
-- **Control de Navegación:** Ninguna pantalla de juego activo (`lib/features/debate/`, `lib/features/senalados/`, `lib/features/shared_round/`) debe utilizar `Navigator.push` manual. Toda transición entre fases ocurre exclusivamente reactiva a los cambios en `/salas/{pin}/estado`.
-- **Protección de Sesión:** Toda pantalla con estado activo en la base de datos debe implementar `PopScope` (`canPop: false`) para interceptar el gesto o botón físico de retroceso del sistema operativo y ejecutar la limpieza correspondiente en Firebase.
-- **Restricción Cromática:** Queda prohibido introducir colores fuera de `AppColors` (`#BCBDF0`, `#1D1D1F`, `#FAF5F0`), degradados o sombras difuminadas en los componentes de interfaz. Única excepción: los 8 colores de `PlayerAvatarColors`, solo como relleno de `PlayerAvatarIcon`.
+Comandos de verificación:
+
+```bash
+flutter analyze
+flutter test
+flutter test test/partida_grande_test.dart              # un archivo
+flutter test --plain-name "AbsurdApp smoke test"        # una prueba por nombre
+```
+
+---
+
+## 8. Modos de juego, categorías y diagnóstico
+
+### Modos de juego
+
+Cada partida tiene **5 rondas** y admite **de 3 a 11 jugadores**. El anfitrión elige uno o ambos modos, y el reparto de rondas se planifica al iniciar.
+
+#### Debate Absurdo
+
+El tamaño de los bandos depende de la mesa:
+
+| Jugadores | Formato     | Roles                                          |
+| :-------- | :---------- | :--------------------------------------------- |
+| 3 a 6     | **1 vs. 1** | 1 Defensor, 1 Detractor y el resto Público     |
+| 7 a 11    | **2 vs. 2** | 2 Defensores, 2 Detractores y el resto Público |
+
+- **Rotación:** los bandos rotan en bloques para que todos debatan.
+- **Posturas:** cada debatiente recibe una postura secreta y opuesta a la del otro bando, visible solo al mantener pulsada la `HoldToRevealCard`. Los debates se hacen en voz alta.
+- **Votación:** el Público vota en secreto por bando.
+- **Puntuación:** en 2 vs. 2, **ambos integrantes de la dupla ganadora** suman +1 victoria. En empate no se suma ninguna.
+
+#### Señalados
+
+- El Game Master lanza una pregunta directa al grupo. Debe empezar como `¿Quién…` o `¿A quién…`; el código lo valida con `^¿(a\s+)?qui[eé]n(?!\p{L})` y rechaza las preguntas impersonales.
+- Todos participan en una **votación secreta y simultánea** (nadie puede votarse a sí mismo).
+- Después hay un **careo** de 13 s antes de revelar el resultado.
+
+### Las 6 categorías temáticas
+
+| Categoría             | Enfoque ético o psicológico                                                                                                                                   | Pensador vinculado                                                  |
+| :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------ |
+| _Mal Menor_           | Costo humano de decidir en frío: utilidad frente a apego, normas por miedo o por principio y cálculo frío de poder y eficacia ("el fin justifica los medios") | Joshua Greene (enfoque maquiavélico cubierto de forma anónima)      |
+| _Doble Moral_         | Incoherencia entre el discurso público y la conducta privada; excepciones cómodas a reglas universales                                                        | Immanuel Kant                                                       |
+| _Vínculos Líquidos_   | Fragilidad afectiva y relaciones utilitarias y desechables                                                                                                    | Zygmunt Bauman                                                      |
+| _Tribunal Digital_    | Vigilancia mutua, moralismo tribal y juicios viscerales en la vida conectada                                                                                  | Michel Foucault                                                     |
+| _Coartadas Perfectas_ | Desconexión moral y autojustificación: eufemismos y "todos lo hacen"                                                                                          | Jean-Paul Sartre                                                    |
+| _Caos Cotidiano_      | Absurdo de las convenciones, desprecio de la etiqueta y las apariencias, egoísmo instintivo y evasión de responsabilidad                                      | Albert Camus (enfoque cínico de Diógenes cubierto de forma anónima) |
+
+En las rondas nunca se nombra a un filósofo ni se usan términos académicos: el filtro `_teoria` descarta esas respuestas. La filosofía solo se revela en el diagnóstico final.
+
+### Sistema de diagnóstico final
+
+- **Puntuación:** `puntuacion = victorias + senalamientos`.
+- **Protagonista (uno por partida):** el jugador con mayor puntuación. El desempate exacto es `puntuacion` → `debatesJugados` → `coherencia` (`null` cuenta como 0) → azar, para no favorecer al anfitrión. Lo calcula Flutter antes de llamar al LLM.
+- **Revelación controlada:** solo la carta del protagonista revela el marco filosófico. Muestra un `personaje_id` elegido por el LLM dentro del **catálogo cerrado de 16 arquetipos** (`DiagnosisCatalog`), con su ilustración de `personajes/`, el diagnóstico y una frase lapidaria.
+- **14 pensadores frente a 16 arquetipos:** los 14 pensadores oficiales corresponden a las categorías y a los retratos de ronda. `DiagnosisCatalog` amplía a 16 arquetipos al incluir a **Maquiavelo** (`principe_sombras`) y **Diógenes** (`cinico_barril`), con sus propias ilustraciones de carta. No tienen retrato en `pensadores/` ni aparecen por nombre en ninguna ronda.
+- **Jugadores secundarios:** cada uno recibe un comentario satírico breve (máximo 140 caracteres). El LLM puede generar hasta 10 en una mesa de 11.
+- **Exportación:** la carta del protagonista se exporta como PNG (`ShareCardService`, `pixelRatio` 3.0) y se comparte con la hoja nativa del sistema.
+
+---
+
+## 9. Flujo de ronda: rutas y ubicación de prompts
+
+### Ubicación en el código
+
+| Elemento                          | Ubicación                                                                                                                                |
+| :-------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| Prompt 1: dilema de ronda         | `LlmGameMasterService.promptRonda` (`lib/services/llm_game_master_service.dart`)                                                         |
+| Prompt 2: veredicto de ronda      | `LlmGameMasterService.promptVeredicto`                                                                                                   |
+| Prompt 3: diagnóstico final       | `LlmGameMasterService.promptDiagnostico`                                                                                                 |
+| Temáticas operativas              | `LlmGameMasterService.tematicas` (claves iguales a `GameCategories`)                                                                     |
+| Filtro de teoría académica        | `_teoria` (`_mencionaTeoria` / `_sinTeoria`)                                                                                             |
+| Respaldo offline                  | `_BancoLocal`                                                                                                                            |
+| Orquestación (máquina de estados) | `PartidaController` (`lib/features/game_router/data/partida_controller.dart`), con `FirebasePartidaController` y `MockPartidaController` |
+| Navegación por fase               | `RoomStateRouter` (`lib/features/game_router/room_state_router.dart`)                                                                    |
+| Pantallas                         | `lib/features/debate/`, `lib/features/senalados/`, `lib/features/shared_round/` y `lib/features/diagnosis/`                              |
+
+Los prompts de [`docs/03_prompts_game_master.md`](docs/03_prompts_game_master.md) son copias literales del código: se actualizan juntos.
+
+### Flujo de _Debate Absurdo_
+
+1. **Carga del Game Master:** `CargaGameMasterScreen` con `PensadorRotativo`, durante al menos **2.6 s** mientras el host obtiene el dilema (`promptRonda`).
+2. **Asignación de roles** (`DebateRoleScreen`):
+   - Revela el rol de cada jugador (Defensor, Detractor o Público) y, en 2 vs. 2, el nombre de su compañero.
+   - Sortea quién abre el debate con el duelo `SpeakerFocusDuel`.
+   - El anfitrión inicia el debate de inmediato, sin cuenta regresiva.
+3. **Debate activo** (`DebateTimerScreen`, "TELÉFONOS ABAJO."):
+   - `ABRE: <ALIAS>` en lavanda.
+   - Carrusel inverso de pensadores (`PensadorRotativo(reverse: true)`).
+   - Temporizador calculado localmente a partir de `tiempo_inicio_fase`.
+   - `HoldToRevealCard` con la postura secreta y, en 2 vs. 2, la pareja.
+4. **Deliberación y votación** (`DebateDecisionScreen`): el Público vota en secreto por un bando y los debatientes esperan viendo el avance de los votos.
+5. **Veredicto de ronda** (`RoundResultsScreen`): el host calcula el resultado, suma las victorias a todo el bando ganador y pide el veredicto (`promptVeredicto`). Mientras tanto se precarga el dilema siguiente.
+
+### Flujo de _Señalados_
+
+1. **Carga de ronda:** `CargaGameMasterScreen` mientras el host obtiene la pregunta (`promptRonda`).
+2. **Lectura de la pregunta** (`SenaladosVotingScreen`): la pregunta directa al grupo se muestra en la tarjeta del dilema.
+3. **Votación secreta simultánea:** todos los participantes eligen a alguien de la cuadrícula de candidatos (todos menos uno mismo).
+4. **Careo** (`SenaladosDiscussionScreen`): 13 s de discusión en voz alta sin revelar el resultado, o menos si todos pulsan _Listo para revelar_.
+5. **Veredicto de ronda** (`RoundResultsScreen`): el marcador de señalamientos y el veredicto (`promptVeredicto`).
+6. **Transición:** a la siguiente ronda o, tras la ronda 5, al **diagnóstico final** (`promptDiagnostico` → `FinalDiagnosisScreen`).

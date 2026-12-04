@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../constants/app_colors.dart';
 import 'brutalist_card.dart';
+import 'pensador_rotativo.dart';
 
 /// Barra de progreso indeterminada neobrutalista: carril `Cream` con contorno
 /// grueso y un bloque `Obsidian` que lo recorre de lado a lado. Sin
@@ -71,15 +72,24 @@ class _BarraCargaBrutalistaState extends State<BarraCargaBrutalista>
 }
 
 /// Pantalla de espera mientras responde el Game Master (dilema de la ronda o
-/// veredicto). Lienzo `Lavender`, tarjeta `Cream` y barra [BarraCargaBrutalista].
+/// veredicto). Lienzo `Lavender`, tarjeta `Cream` con el medallón de
+/// pensadores rotando cada 1.3 s ([PensadorRotativo]) y barra
+/// [BarraCargaBrutalista].
+///
+/// La duración mínima visible (para que la carga se sienta intencional aunque
+/// la API responda muy rápido) la garantiza `RoomStateRouter`.
 class CargaGameMasterScreen extends StatelessWidget {
   final String titulo;
   final String subtitulo;
+
+  /// `false` en avisos que no son una espera del Game Master (sala cerrada).
+  final bool mostrarPensadores;
 
   const CargaGameMasterScreen({
     super.key,
     required this.titulo,
     this.subtitulo = 'El Game Master está pensando. Nadie toque nada.',
+    this.mostrarPensadores = true,
   });
 
   @override
@@ -98,6 +108,16 @@ class CargaGameMasterScreen extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (mostrarPensadores) ...[
+                      const Center(
+                        child: PensadorRotativo(
+                          size: 110,
+                          intervalo: PensadorRotativo.intervaloCarga,
+                          borderColor: AppColors.obsidian,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                    ],
                     Text(
                       titulo,
                       textAlign: TextAlign.center,

@@ -4,11 +4,11 @@ import 'package:flutter/services.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/brutalist_button.dart';
 import '../../core/widgets/brutalist_card.dart';
-import 'data/mock_lobby_controller.dart';
+import 'data/lobby_controller.dart';
 import 'player_waiting_room_screen.dart';
 
 class PlayerJoinScreen extends StatefulWidget {
-  final MockLobbyController controller;
+  final LobbyController controller;
 
   const PlayerJoinScreen({super.key, required this.controller});
 
@@ -20,7 +20,10 @@ class _PlayerJoinScreenState extends State<PlayerJoinScreen> {
   final _pinController = TextEditingController();
   final _aliasController = TextEditingController();
 
-  void _joinRoom() {
+  bool _uniendo = false;
+
+  Future<void> _joinRoom() async {
+    if (_uniendo) return;
     final pin = _pinController.text.trim();
     final alias = _aliasController.text.trim();
 
@@ -33,7 +36,17 @@ class _PlayerJoinScreenState extends State<PlayerJoinScreen> {
       return;
     }
 
-    widget.controller.unirseASala(pinIngresado: pin, playerAlias: alias);
+    setState(() => _uniendo = true);
+    final error = await widget.controller.unirseASala(
+      pinIngresado: pin,
+      playerAlias: alias,
+    );
+    if (!mounted) return;
+    setState(() => _uniendo = false);
+    if (error != null) {
+      _showError(error);
+      return;
+    }
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
@@ -152,7 +165,10 @@ class _PlayerJoinScreenState extends State<PlayerJoinScreen> {
                       ),
                     ),
                     const SizedBox(height: 24),
-                    BrutalistButton(label: 'Unirse', onPressed: _joinRoom),
+                    BrutalistButton(
+                      label: _uniendo ? 'Entrando...' : 'Unirse',
+                      onPressed: _uniendo ? null : _joinRoom,
+                    ),
                   ],
                 ),
               ),

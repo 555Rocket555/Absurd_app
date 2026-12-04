@@ -5,11 +5,11 @@ import '../../core/constants/game_categories.dart';
 import '../../core/widgets/brutalist_button.dart';
 import '../../core/widgets/brutalist_card.dart';
 import '../../core/widgets/exit_confirm_dialog.dart';
-import 'data/mock_lobby_controller.dart';
+import 'data/lobby_controller.dart';
 import 'host_waiting_room_screen.dart';
 
 class HostSetupScreen extends StatefulWidget {
-  final MockLobbyController controller;
+  final LobbyController controller;
 
   const HostSetupScreen({super.key, required this.controller});
 
@@ -82,7 +82,10 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
     }
   }
 
-  void _submitSetup() {
+  bool _creando = false;
+
+  Future<void> _submitSetup() async {
+    if (_creando) return;
     final sala = _salaController.text.trim();
     final alias = _aliasController.text.trim();
 
@@ -104,13 +107,20 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
       if (_senalados) 'senalados',
     };
 
-    widget.controller.crearSala(
+    setState(() => _creando = true);
+    final error = await widget.controller.crearSala(
       sala: sala,
       hostAlias: alias,
       categoriasSeleccionadas: _selectedCategories.toList(),
       modos: modos,
       tiempoSeg: _tiempoSeg,
     );
+    if (!mounted) return;
+    setState(() => _creando = false);
+    if (error != null) {
+      _showError(error);
+      return;
+    }
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
@@ -385,7 +395,10 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
                 ),
                 const SizedBox(height: 26),
 
-                BrutalistButton(label: 'Crear Sala', onPressed: _submitSetup),
+                BrutalistButton(
+                  label: _creando ? 'Creando sala...' : 'Crear Sala',
+                  onPressed: _creando ? null : _submitSetup,
+                ),
               ],
             ),
           ),

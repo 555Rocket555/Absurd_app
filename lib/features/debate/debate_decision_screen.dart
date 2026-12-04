@@ -1,18 +1,14 @@
-import 'dart:async';
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_colors.dart';
-import '../../core/constants/thinker_avatars.dart';
 import '../../core/widgets/brutalist_button.dart';
 import '../../core/widgets/brutalist_card.dart';
 import '../../core/widgets/esperando_votos_card.dart';
-import '../../core/widgets/illustration_medallion.dart';
+import '../../core/widgets/pensador_rotativo.dart';
 import '../../core/widgets/player_avatar_icon.dart';
 import '../../core/widgets/sello_seleccionado.dart';
 import '../../core/widgets/segmented_round_bar.dart';
-import '../game_router/data/mock_partida_controller.dart';
+import '../game_router/data/partida_controller.dart';
 import 'widgets/debate_role_visuals.dart';
 
 /// Fase `votacion`: el público vota en secreto; los debatientes esperan.
@@ -20,7 +16,7 @@ import 'widgets/debate_role_visuals.dart';
 /// Cada voto se escribe únicamente en `/rondas/{n}/votos/{uid_propio}`. Los
 /// debatientes solo ven el avance (x de y votos), nunca el sentido del voto.
 class DebateDecisionScreen extends StatefulWidget {
-  final MockPartidaController controller;
+  final PartidaController controller;
 
   const DebateDecisionScreen({super.key, required this.controller});
 
@@ -49,7 +45,7 @@ class _DebateDecisionScreenState extends State<DebateDecisionScreen> {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
               child: SegmentedRoundBar(
                 rondaActual: c.rondaActual,
-                totalRondas: MockPartidaController.totalRondas,
+                totalRondas: PartidaController.totalRondas,
                 modo: c.modoRondaActual,
               ),
             ),
@@ -105,7 +101,7 @@ class _DebateDecisionScreenState extends State<DebateDecisionScreen> {
 
 /// Vista del público: dos candidatos que se reparten todo el alto disponible.
 class _Votacion extends StatelessWidget {
-  final MockPartidaController controller;
+  final PartidaController controller;
   final String? seleccion;
   final ValueChanged<String> onSeleccion;
 
@@ -141,10 +137,15 @@ class _Votacion extends StatelessWidget {
           const SizedBox(height: 14),
           Expanded(
             child: _CandidatoCard(
-              alias: controller.aliasDe(ronda.defensorId),
-              rol: RolVisual.defensor.titulo,
+              alias: controller.aliasBando(ronda.defensorId),
+              rol: ronda.defensorIds.length > 1
+                  ? 'DEFENSORES'
+                  : RolVisual.defensor.titulo,
               postura: ronda.posturaA ?? '',
-              colorIndex: controller.avatarColorIndexDe(ronda.defensorId),
+              colorIndices: [
+                for (final uid in ronda.defensorIds)
+                  controller.avatarColorIndexDe(uid),
+              ],
               seleccionado: seleccion == ronda.defensorId,
               onTap: () => onSeleccion(ronda.defensorId),
             ),
@@ -152,10 +153,15 @@ class _Votacion extends StatelessWidget {
           const SizedBox(height: 10),
           Expanded(
             child: _CandidatoCard(
-              alias: controller.aliasDe(ronda.detractorId),
-              rol: RolVisual.detractor.titulo,
+              alias: controller.aliasBando(ronda.detractorId),
+              rol: ronda.detractorIds.length > 1
+                  ? 'DETRACTORES'
+                  : RolVisual.detractor.titulo,
               postura: ronda.posturaB ?? '',
-              colorIndex: controller.avatarColorIndexDe(ronda.detractorId),
+              colorIndices: [
+                for (final uid in ronda.detractorIds)
+                  controller.avatarColorIndexDe(uid),
+              ],
               seleccionado: seleccion == ronda.detractorId,
               onTap: () => onSeleccion(ronda.detractorId),
             ),
@@ -166,11 +172,13 @@ class _Votacion extends StatelessWidget {
   }
 }
 
+/// Opción de voto: un bando completo (1 debatiente en 1 vs. 1; la pareja en
+/// 2 vs. 2, con sus dos avatares y los alias unidos con " y ").
 class _CandidatoCard extends StatelessWidget {
   final String alias;
   final String rol;
   final String postura;
-  final int colorIndex;
+  final List<int> colorIndices;
   final bool seleccionado;
   final VoidCallback onTap;
 
@@ -178,7 +186,7 @@ class _CandidatoCard extends StatelessWidget {
     required this.alias,
     required this.rol,
     required this.postura,
-    required this.colorIndex,
+    required this.colorIndices,
     required this.seleccionado,
     required this.onTap,
   });
@@ -190,7 +198,7 @@ class _CandidatoCard extends StatelessWidget {
     return Semantics(
       button: true,
       selected: seleccionado,
-      label: 'Votar por $alias, $rol',
+      label: 'Votar por $rol: $alias',
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
@@ -216,10 +224,25 @@ class _CandidatoCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          PlayerAvatarIcon(
-            colorIndex: colorIndex,
-            size: 92,
-            borderColor: seleccionado ? AppColors.cream : AppColors.obsidian,
+          // 1 vs. 1: un avatar grande; 2 vs. 2: la pareja apilada. Se
+          // encoge si la tarjeta es más baja que los avatares (360x640).
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < colorIndices.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 6),
+                  PlayerAvatarIcon(
+                    colorIndex: colorIndices[i],
+                    size: colorIndices.length > 1 ? 46 : 92,
+                    borderColor: seleccionado
+                        ? AppColors.cream
+                        : AppColors.obsidian,
+                  ),
+                ],
+              ],
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -235,11 +258,11 @@ class _CandidatoCard extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   alias,
-                  maxLines: 1,
+                  maxLines: colorIndices.length > 1 ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: fg,
-                    fontSize: 26,
+                    fontSize: colorIndices.length > 1 ? 21 : 26,
                     fontWeight: FontWeight.w900,
                     letterSpacing: -0.5,
                     height: 1.1,
@@ -291,67 +314,6 @@ class _Chip extends StatelessWidget {
           fontSize: 10,
           fontWeight: FontWeight.w900,
           letterSpacing: 0.5,
-        ),
-      ),
-    );
-  }
-}
-
-/// Ilustración de espera de los debatientes ("EL PÚBLICO DELIBERA"): cada
-/// 1.4 s cambia a un pensador aleatorio de `assets/images/pensadores/`, sin
-/// repetir el inmediato anterior, con un fundido de `AnimatedSwitcher`.
-class PensadorRotativo extends StatefulWidget {
-  final double size;
-  static const Duration intervalo = Duration(milliseconds: 1400);
-
-  const PensadorRotativo({super.key, this.size = 110});
-
-  @override
-  State<PensadorRotativo> createState() => _PensadorRotativoState();
-}
-
-class _PensadorRotativoState extends State<PensadorRotativo> {
-  final Random _random = Random();
-  late int _indice;
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _indice = _random.nextInt(ThinkerAvatars.all.length);
-    _timer = Timer.periodic(PensadorRotativo.intervalo, (_) {
-      if (!mounted) return;
-      setState(() => _indice = _siguienteIndice());
-    });
-  }
-
-  /// Aleatorio entre los 13 restantes: nunca repite el que está en pantalla.
-  int _siguienteIndice() {
-    final total = ThinkerAvatars.all.length;
-    final salto = 1 + _random.nextInt(total - 1);
-    return (_indice + salto) % total;
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final pensador = ThinkerAvatars.all[_indice];
-    return SizedBox.square(
-      dimension: widget.size,
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 380),
-        switchInCurve: Curves.easeOut,
-        switchOutCurve: Curves.easeIn,
-        child: IllustrationMedallion(
-          key: ValueKey(pensador.id),
-          assetPath: pensador.assetPath,
-          size: widget.size,
-          borderColor: AppColors.cream,
         ),
       ),
     );

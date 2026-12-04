@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/constants/diagnosis_catalog.dart';
 import '../../../services/llm_game_master_service.dart';
-import '../../game_router/data/mock_partida_controller.dart';
+import '../../../services/firebase_room_service.dart';
+import '../../game_router/data/partida_controller.dart';
 
 /// Métricas resumidas de la partida de un jugador (impresas en la carta).
 class MockMetricasJugador {
@@ -119,8 +120,10 @@ class MockDiagnosisController extends ChangeNotifier {
   Timer? _timer;
   bool _minimoCumplido = false;
   DiagnosticoGenerado? _respuesta;
+  final Completer<void> _completado = Completer<void>();
   MockDiagnostico? _protagonista;
   List<MockVeredictoSecundario> _resto = const [];
+  MetaLlm? _metaLlm;
 
   MockDiagnosisController._({
     required this.uidLocal,
@@ -135,7 +138,7 @@ class MockDiagnosisController extends ChangeNotifier {
   /// Construye el resumen de la sesión a partir de la partida terminada
   /// (equivalente al `resumen_jugadores` que se envía al Prompt 3).
   factory MockDiagnosisController.desdePartida(
-    MockPartidaController partida, {
+    PartidaController partida, {
     Random? random,
     LlmGameMasterService? gameMaster,
   }) {
@@ -149,8 +152,8 @@ class MockDiagnosisController extends ChangeNotifier {
       var votosEmitidos = 0;
       var votosConMesa = 0;
       for (final r in jugadas) {
-        if (!r.esSenalados &&
-            (r.defensorId == j.uid || r.detractorId == j.uid)) {
+        // En 2 vs. 2 cuentan los dos integrantes de cada bando.
+        if (!r.esSenalados && r.debatientesIds.contains(j.uid)) {
           debatesJugados++;
         }
         final voto = r.votos[j.uid];
@@ -185,6 +188,102 @@ class MockDiagnosisController extends ChangeNotifier {
 
   bool get listo => _listo;
 
+  /// Se completa cuando los diagnósticos están listos (tras [generar]).
+  Future<void> get completado => _completado.future;
+
+  /// Diagnóstico ya publicado por el anfitrión en
+  /// `/salas/{pin}/diagnostico_final` (ver [aMapa]). Nace [listo]: los
+  /// invitados nunca llaman al LLM.
+  factory MockDiagnosisController.publicado(
+    Map<String, dynamic> datos, {
+    required String uidLocal,
+  }) {
+    final c = MockDiagnosisController._(
+      uidLocal: uidLocal,
+      rondasJugadas: (datos['rondas_jugadas'] as num?)?.toInt() ?? 0,
+      entradas: const [],
+    );
+    final p = FirebaseRoomService.comoMapa(datos['protagonista']) ?? const {};
+    final m = FirebaseRoomService.comoMapa(p['metricas']) ?? const {};
+    int entero(Map<String, dynamic> mapa, String k) =>
+        (mapa[k] as num?)?.toInt() ?? 0;
+    final protaId = '${p['player_id'] ?? datos['protagonista_id'] ?? ''}';
+    c._protagonista = MockDiagnostico(
+      playerId: protaId,
+      alias: '${p['alias'] ?? ''}',
+      esLocal: protaId == uidLocal,
+      personajeId: LlmGameMasterService.validarPersonajeId(p['personaje_id']),
+      numeroCarta: '${p['numero_carta'] ?? '000'}',
+      rareza: '${p['rareza'] ?? 'RARO'}',
+      analisis: '${p['analisis'] ?? ''}',
+      frase: '${p['frase'] ?? ''}',
+      metricas: MockMetricasJugador(
+        debatesGanados: entero(m, 'debates_ganados'),
+        debatesJugados: entero(m, 'debates_jugados'),
+        senalamientos: entero(m, 'senalamientos'),
+        coherencia: entero(m, 'coherencia'),
+      ),
+    );
+    final secundarios =
+        FirebaseRoomService.hijos(datos['secundarios']).entries.toList()
+          ..sort((a, b) => int.parse(a.key).compareTo(int.parse(b.key)));
+    c._resto = [
+      for (final e in secundarios)
+        if (FirebaseRoomService.comoMapa(e.value) case final v?)
+          MockVeredictoSecundario(
+            playerId: '${v['player_id']}',
+            alias: '${v['alias'] ?? ''}',
+            esLocal: v['player_id'] == uidLocal,
+            avatarColorIndex: (v['avatar_color_index'] as num?)?.toInt() ?? 0,
+            comentario: '${v['comentario'] ?? ''}',
+          ),
+    ];
+    c._metaLlm = MetaLlm.desdeMapa(
+      FirebaseRoomService.comoMapa(datos['meta_llm']),
+    );
+    c._listo = true;
+    c._completado.complete();
+    return c;
+  }
+
+  /// Auditoría del Prompt 3 (origen, modelo y latencia). `null` si aún no
+  /// hay diagnóstico o el anfitrión no la publicó.
+  MetaLlm? get metaLlm => _metaLlm;
+
+  /// Contenido de `/salas/{pin}/diagnostico_final` (solo cuando [listo]).
+  Map<String, Object?> aMapa() {
+    final p = protagonista;
+    return {
+      'protagonista_id': p.playerId,
+      'rondas_jugadas': rondasJugadas,
+      'protagonista': {
+        'player_id': p.playerId,
+        'alias': p.alias,
+        'personaje_id': p.personajeId,
+        'numero_carta': p.numeroCarta,
+        'rareza': p.rareza,
+        'analisis': p.analisis,
+        'frase': p.frase,
+        'metricas': {
+          'debates_ganados': p.metricas.debatesGanados,
+          'debates_jugados': p.metricas.debatesJugados,
+          'senalamientos': p.metricas.senalamientos,
+          'coherencia': p.metricas.coherencia,
+        },
+      },
+      'secundarios': [
+        for (final v in resto)
+          {
+            'player_id': v.playerId,
+            'alias': v.alias,
+            'avatar_color_index': v.avatarColorIndex,
+            'comentario': v.comentario,
+          },
+      ],
+      if (_metaLlm != null) 'meta_llm': _metaLlm!.toMap(),
+    };
+  }
+
   /// Único jugador con carta coleccionable (disponible cuando [listo]).
   MockDiagnostico get protagonista => _protagonista!;
 
@@ -218,20 +317,24 @@ class MockDiagnosisController extends ChangeNotifier {
     if (_disposed || _listo || !_minimoCumplido || r == null) return;
     _diagnosticar(r);
     _listo = true;
+    if (!_completado.isCompleted) _completado.complete();
     notifyListeners();
   }
 
-  /// Protagonista: mayor `debatesGanados + senalamientos`. Desempates:
-  /// [MockResumenJugador.intensidad] (premia haber debatido) y, después, el
-  /// orden de entrada a la sala.
+  /// Protagonista de respaldo (solo si el servicio devolvió un
+  /// `protagonistaId` ajeno a la sala). Misma regla que el servicio:
+  /// `puntuacion` → `debatesJugados` → `coherencia` → azar.
   MockResumenJugador _elegirProtagonista() {
+    final desempate = {for (final e in entradas) e.uid: _random.nextDouble()};
     final orden = [...entradas];
     orden.sort((a, b) {
       final p = b.puntuacion.compareTo(a.puntuacion);
       if (p != 0) return p;
-      final i = b.intensidad.compareTo(a.intensidad);
-      if (i != 0) return i;
-      return entradas.indexOf(a).compareTo(entradas.indexOf(b));
+      final d = b.debatesJugados.compareTo(a.debatesJugados);
+      if (d != 0) return d;
+      final c = (b.coherencia ?? 0).compareTo(a.coherencia ?? 0);
+      if (c != 0) return c;
+      return desempate[a.uid]!.compareTo(desempate[b.uid]!);
     });
     return orden.first;
   }
@@ -249,6 +352,7 @@ class MockDiagnosisController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   void _diagnosticar(DiagnosticoGenerado r) {
+    _metaLlm = r.meta ?? _gameMaster.ultimaMetaDiagnostico;
     final e = entradas.firstWhere(
       (j) => j.uid == r.protagonistaId,
       orElse: _elegirProtagonista,
@@ -327,8 +431,6 @@ class MockResumenJugador {
     required this.votosEmitidos,
     required this.votosConMesa,
   });
-
-  int get intensidad => debatesGanados * 2 + senalamientos * 2 + debatesJugados;
 
   /// 0–100: porcentaje de sus votos que coincidieron con la mesa; `null` si
   /// no votó.

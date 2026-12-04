@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/brutalist_button.dart';
 import '../../core/widgets/brutalist_card.dart';
 import '../../core/widgets/carga_game_master.dart';
+import '../../core/widgets/etiqueta_origen_ia.dart';
 import '../../core/widgets/exit_confirm_dialog.dart';
 import '../../core/widgets/player_avatar_icon.dart';
 import '../../services/share_card_service.dart';
@@ -180,6 +182,11 @@ class _FinalDiagnosisScreenState extends State<FinalDiagnosisScreen> {
                     ),
                   ),
                 ),
+                // Fuera del RepaintBoundary: nunca sale en el PNG exportado.
+                if (kDebugMode && c.metaLlm != null) ...[
+                  const SizedBox(height: 6),
+                  Center(child: EtiquetaOrigenIa(meta: c.metaLlm)),
+                ],
                 const SizedBox(height: 12),
                 BrutalistButton(
                   label: _exportando

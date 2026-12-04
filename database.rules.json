@@ -1,0 +1,71 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "salas": {
+      "$pin": {
+        ".read": "$pin.matches(/^[1-9][0-9]{3}$/)",
+        ".write": "$pin.matches(/^[1-9][0-9]{3}$/) && ((!data.exists() && newData.child('estado/fase_actual').val() === 'lobby' && newData.child('config/host_id').isString() && newData.child('jugadores').child(newData.child('config/host_id').val()).exists()) || (data.exists() && !newData.exists()))",
+        "config": {
+          ".validate": "newData.hasChildren(['nombre_sala', 'host_id', 'categorias', 'modos_activos', 'tiempo_debate_seg'])",
+          "nombre_sala": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40" },
+          "host_id": { ".validate": "newData.isString() && newData.val().length <= 64" },
+          "creada_en": { ".validate": "newData.isNumber()" },
+          "tiempo_debate_seg": { ".validate": "newData.isNumber() && newData.val() >= 15 && newData.val() <= 900" },
+          "categorias": { "$i": { ".validate": "newData.isString()" } },
+          "modos_activos": { "$i": { ".validate": "newData.val() === 'debate_absurdo' || newData.val() === 'senalados'" } },
+          "$otro": { ".validate": false }
+        },
+        "estado": {
+          ".write": "data.parent().child('config').exists()",
+          ".validate": "newData.hasChildren(['fase_actual', 'ronda_actual'])",
+          "fase_actual": { ".validate": "newData.isString() && newData.val().matches(/^(lobby|ronda_activa|votacion|careo|resultados_ronda|diagnostico_final)$/)" },
+          "debate_iniciado": { ".validate": "newData.isBoolean()" },
+          "ronda_actual": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5" },
+          "modo_ronda_actual": { ".validate": "newData.val() === 'debate_absurdo' || newData.val() === 'senalados'" },
+          "tiempo_inicio_fase": { ".validate": "newData.isNumber()" },
+          "cargando_ia": { ".validate": "newData.isString() && newData.val().length <= 80" },
+          "$otro": { ".validate": false }
+        },
+        "jugadores": {
+          "$playerId": {
+            ".write": "data.parent().parent().child('config').exists() && (data.exists() || !newData.exists() || (data.parent().parent().child('estado/fase_actual').val() === 'lobby'))",
+            ".validate": "newData.hasChildren(['alias', 'avatar_color_index', 'unido_en'])",
+            "alias": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20" },
+            "es_host": { ".validate": "newData.isBoolean()" },
+            "avatar_color_index": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7" },
+            "unido_en": { ".validate": "newData.isNumber()" },
+            "puntaje": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10" },
+            "victorias": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5" },
+            "senalamientos": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5" },
+            "$otro": { ".validate": false }
+          }
+        },
+        "rondas": {
+          "$n": {
+            ".validate": "$n.matches(/^[1-5]$/)",
+            "votos": {
+              "$playerId": {
+                ".write": "!data.exists() && root.child('salas/' + $pin + '/estado/fase_actual').val() === 'votacion' && root.child('salas/' + $pin + '/jugadores/' + $playerId).exists()",
+                ".validate": "newData.isString() && newData.val() !== $playerId && root.child('salas/' + $pin + '/jugadores/' + newData.val()).exists()"
+              }
+            },
+            "listos": {
+              "$playerId": {
+                ".write": "!data.exists() && root.child('salas/' + $pin + '/estado/fase_actual').val() === 'careo' && root.child('salas/' + $pin + '/jugadores/' + $playerId).exists()",
+                ".validate": "newData.val() === true"
+              }
+            },
+            "$campo": {
+              ".write": "root.child('salas/' + $pin + '/config').exists()"
+            }
+          }
+        },
+        "diagnostico_final": {
+          ".write": "data.parent().child('config').exists()"
+        },
+        "$otro": { ".validate": false }
+      }
+    }
+  }
+}

@@ -5,22 +5,29 @@ import 'package:flutter/services.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/brutalist_button.dart';
+import '../../core/widgets/brutalist_card.dart';
 import '../../core/widgets/hold_to_reveal_card.dart';
+import '../../core/widgets/pensador_rotativo.dart';
 import '../../core/widgets/segmented_round_bar.dart';
 import '../../core/widgets/waiting_host_banner.dart';
-import '../game_router/data/mock_partida_controller.dart';
+import '../game_router/data/partida_controller.dart';
+import 'debate_role_screen.dart' show textoCompanero;
 import 'widgets/debate_role_visuals.dart';
 
 /// Fase `debate`: lienzo `Obsidian` ("Teléfonos abajo") con cuenta regresiva.
 ///
+/// Bloque superior fijo: barra de ronda, título, subtítulo, `ABRE: <alias>`
+/// en `Lavender`, medallón rotativo de pensadores (del último al primero)
+/// pegado encima de la tarjeta `Lavender` del cronómetro (solo dígitos).
+/// Mitad inferior: superficie Hold-to-Reveal idéntica para toda la mesa (candado);
+/// mientras se mantiene presionada muestra una tarjeta `Cream` con el dilema,
+/// la postura (o el rol de jurado) y los consejos del rol.
+///
 /// El tiempo restante se calcula localmente a partir de `tiempo_inicio_fase`;
 /// nada se escribe cada segundo. Al llegar a 00:00 vibra con
-/// `HapticFeedback.heavyImpact()`. Todo el espacio entre
-/// el reloj y el botón inferior es superficie Hold-to-Reveal para todos: los
-/// debatientes revelan su postura secreta; el público, el dilema y consejos
-/// de jurado.
+/// `HapticFeedback.heavyImpact()`.
 class DebateTimerScreen extends StatefulWidget {
-  final MockPartidaController controller;
+  final PartidaController controller;
 
   const DebateTimerScreen({super.key, required this.controller});
 
@@ -31,6 +38,28 @@ class DebateTimerScreen extends StatefulWidget {
 class _DebateTimerScreenState extends State<DebateTimerScreen> {
   Timer? _ticker;
   bool _vibrado = false;
+
+  /// Mientras se mantiene el Hold-to-Reveal en pantallas bajas, la
+  /// ilustración cede su alto a la tarjeta para que se lea sin escalar.
+  bool _revelando = false;
+
+  /// Por debajo de este alto lógico el medallón usa su tamaño compacto y se
+  /// oculta mientras se revela.
+  static const double altoPantallaCompacta = 760;
+
+  /// Estilo del título "TELÉFONOS ABAJO."; la línea "ABRE: ..." lo copia
+  /// cambiando solo el color.
+  static const TextStyle estiloTitulo = TextStyle(
+    color: AppColors.cream,
+    fontSize: 28,
+    fontWeight: FontWeight.w900,
+    letterSpacing: -1.0,
+    height: 1.0,
+  );
+
+  /// Diámetro del medallón de pensadores (compacto / normal).
+  static const double medallonCompacto = 76;
+  static const double medallonNormal = 84;
 
   @override
   void initState() {
@@ -65,13 +94,14 @@ class _DebateTimerScreenState extends State<DebateTimerScreen> {
     final visual = RolVisual.de(rol);
     final bool esDebatiente = rol != RolJugador.publico;
     final int restantes = c.segundosRestantes();
-    final bool agotado = restantes == 0;
     final String primerOrador = ronda.primerOradorId == null
         ? ''
         : c.aliasDe(ronda.primerOradorId!);
-    final String? postura = rol == RolJugador.defensor
-        ? ronda.posturaA
-        : ronda.posturaB;
+    final String postura =
+        (rol == RolJugador.defensor ? ronda.posturaA : ronda.posturaB) ?? '';
+    final bool compacta =
+        MediaQuery.sizeOf(context).height < altoPantallaCompacta;
+    final bool plegarIlustracion = _revelando && compacta;
 
     return Scaffold(
       backgroundColor: AppColors.obsidian,
@@ -80,30 +110,21 @@ class _DebateTimerScreenState extends State<DebateTimerScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
               child: SegmentedRoundBar(
                 rondaActual: c.rondaActual,
-                totalRondas: MockPartidaController.totalRondas,
+                totalRondas: PartidaController.totalRondas,
                 modo: c.modoRondaActual,
                 sobreFondoOscuro: true,
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'TELÉFONOS ABAJO.',
-                    style: TextStyle(
-                      color: AppColors.cream,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -1.0,
-                      height: 1.0,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
+                  const Text('TELÉFONOS ABAJO.', style: estiloTitulo),
+                  const SizedBox(height: 2),
                   Text(
                     'Debate en curso. Mírense a los ojos.',
                     style: TextStyle(
@@ -112,79 +133,79 @@ class _DebateTimerScreenState extends State<DebateTimerScreen> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  // Reloj a todo el ancho; FittedBox lo escala al máximo que
-                  // permita la pantalla sin desbordar.
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: agotado ? AppColors.lavender : Colors.transparent,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: AppColors.cream, width: 3.5),
-                    ),
-                    child: SizedBox(
-                      height: 132,
-                      child: FittedBox(
-                        fit: BoxFit.contain,
-                        child: Text(
-                          agotado ? '¡TIEMPO!' : _formato(restantes),
-                          style: TextStyle(
-                            color: agotado
-                                ? AppColors.obsidian
-                                : AppColors.cream,
-                            fontSize: 140,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 2,
-                            height: 1.0,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  if (primerOrador.isNotEmpty)
+                  // Quién abre el debate: mismo estilo que el título, solo
+                  // cambia el color. Sin fondo ni contorno.
+                  if (primerOrador.isNotEmpty) ...[
+                    const SizedBox(height: 4),
                     Text(
-                      'Abre: $primerOrador',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: AppColors.cream,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.4,
-                      ),
+                      'ABRE: ${primerOrador.toUpperCase()}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: estiloTitulo.copyWith(color: AppColors.lavender),
                     ),
+                  ],
                 ],
               ),
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                // Toda la mesa tiene la misma superficie Hold-to-Reveal
-                // (expandida, sin borde): desde fuera no se distingue quién
-                // es debatiente y quién público. Solo cambia lo que revela.
-                child: HoldToRevealCard(
-                  key: ValueKey('reveal_$rol'),
-                  sobreFondoOscuro: true,
-                  expandir: true,
-                  alturaMinima: 0,
-                  etiqueta: esDebatiente
-                      ? 'MANTÉN PRESIONADO PARA RECORDAR TU POSTURA'
-                      : 'MANTÉN PRESIONADO PARA VER EL DILEMA',
-                  child: esDebatiente
-                      ? _RevelarPostura(
-                          titulo: visual.titulo,
-                          postura: postura ?? '',
-                        )
-                      : _RevelarPublico(dilema: ronda.dilema),
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Bloque superior compacto: el medallón va pegado al
+                    // cronómetro con alto fijo, así todo el alto sobrante es
+                    // para el Hold-to-Reveal. En pantallas compactas se
+                    // oculta mientras se revela; Offstage conserva su estado
+                    // para que el recorrido no se reinicie al soltar.
+                    Offstage(
+                      offstage: plegarIlustracion,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Center(
+                          child: PensadorRotativo(
+                            size: compacta ? medallonCompacto : medallonNormal,
+                            intervalo: PensadorRotativo.intervaloCarga,
+                            reverse: true,
+                          ),
+                        ),
+                      ),
+                    ),
+                    _TarjetaCronometro(
+                      texto: restantes == 0 ? '¡TIEMPO!' : _formato(restantes),
+                    ),
+                    SizedBox(height: compacta ? 10 : 12),
+                    // Superficie idéntica para toda la mesa: desde fuera no
+                    // se distingue quién es debatiente y quién público.
+                    Expanded(
+                      flex: 3,
+                      child: HoldToRevealCard(
+                        key: ValueKey('reveal_$rol'),
+                        sobreFondoOscuro: true,
+                        expandir: true,
+                        alturaMinima: 0,
+                        onRevealChanged: (v) => setState(() => _revelando = v),
+                        child: _RevelarRol(
+                          dilema: ronda.dilema,
+                          etiquetaRol: esDebatiente
+                              ? 'ERES ${visual.titulo} · TU POSTURA'
+                              : 'ERES PÚBLICO · TU ROL',
+                          textoRol: esDebatiente
+                              ? postura
+                              : RolVisual.publico.descripcion,
+                          companero: textoCompanero(c),
+                          consejos: esDebatiente
+                              ? consejosDebatiente
+                              : consejosJurado,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
               child: c.esHostLocal
                   ? BrutalistButton(
                       label: 'Cerrar debate y votar',
@@ -204,125 +225,188 @@ class _DebateTimerScreenState extends State<DebateTimerScreen> {
   }
 }
 
-/// Revelado de Defensor/Detractor: la postura secreta que debe sostener.
-/// (Se mostraba en `DebateRoleScreen`; ahora vive solo aquí.)
-class _RevelarPostura extends StatelessWidget {
-  final String titulo;
-  final String postura;
+/// Consejo guía de Defensor/Detractor (el que ya acompañaba a la postura).
+const List<String> consejosDebatiente = [
+  'Defiéndela a muerte. No importa lo que pienses de verdad.',
+];
 
-  const _RevelarPostura({required this.titulo, required this.postura});
+/// Consejos fijos de jurado para el Público.
+const List<String> consejosJurado = [
+  'Elige a quien argumenta mejor, no a quien tiene razón.',
+  'Si alguien acapara más tiempo del debido, párenlo.',
+  'Premia la creatividad para sostener lo indefendible.',
+];
+
+/// Tarjeta del cronómetro: fondo `Lavender`, contorno `Obsidian`, sombra
+/// dura `Cream` desplazada y solo los dígitos, centrados.
+class _TarjetaCronometro extends StatelessWidget {
+  final String texto;
+
+  const _TarjetaCronometro({required this.texto});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          'ERES $titulo • TU POSTURA',
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.8,
+    return BrutalistCard(
+      backgroundColor: AppColors.lavender,
+      shadowColor: AppColors.cream,
+      shadowOffset: const Offset(5, 5),
+      borderRadius: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      child: SizedBox(
+        height: 54,
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: Text(
+              texto,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.obsidian,
+                fontSize: 72,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1,
+                height: 1.0,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
           ),
         ),
-        const SizedBox(height: 10),
-        Text(
-          postura,
-          style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            height: 1.25,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'Defiéndela a muerte. No importa lo que pienses de verdad.',
-          style: TextStyle(
-            color: AppColors.obsidian.withValues(alpha: 0.7),
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
-/// Revelado del Público: el dilema de la ronda y consejos fijos de jurado.
-class _RevelarPublico extends StatelessWidget {
+/// Contenido de la tarjeta `Cream` revelada, repartido en tres bloques de
+/// arriba abajo (`spaceBetween`): dilema, rol/postura y consejos guía.
+///
+/// Con el dedo apoyado no se puede hacer scroll: si el texto no cabe en el
+/// alto disponible (360x640), primero se usan fuentes compactas y, como
+/// último recurso, el bloque se escala hacia abajo. Nunca desborda.
+class _RevelarRol extends StatelessWidget {
   final String dilema;
+  final String etiquetaRol;
+  final String textoRol;
 
-  const _RevelarPublico({required this.dilema});
+  /// 2 vs. 2: `"Tu compañero defensor: <Alias>"` (ver `textoCompanero`).
+  final String? companero;
+  final List<String> consejos;
 
-  static const List<String> consejosJurado = [
-    'Elige a quien argumenta mejor, no a quien tiene razón.',
-    'Si alguien acapara más tiempo del debido, párenlo.',
-    'Premia la creatividad para sostener lo indefendible.',
-  ];
+  const _RevelarRol({
+    required this.dilema,
+    required this.etiquetaRol,
+    required this.textoRol,
+    this.companero,
+    required this.consejos,
+  });
+
+  /// Por debajo de este alto se usan los tamaños compactos.
+  static const double altoCompacto = 330;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Text(
-          'ERES EL PÚBLICO • EL DILEMA',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.8,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          dilema,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            height: 1.25,
-          ),
-        ),
-        const SizedBox(height: 14),
-        const Text(
-          'CONSEJOS DE JURADO',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.8,
-          ),
-        ),
-        const SizedBox(height: 6),
-        for (final consejo in consejosJurado)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Row(
+    return LayoutBuilder(
+      builder: (context, c) {
+        final bool compacto = c.maxHeight < altoCompacto;
+        final etiqueta = TextStyle(
+          color: AppColors.obsidian.withValues(alpha: 0.6),
+          fontSize: compacto ? 11 : 12,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 1.1,
+        );
+        final divisor = Container(
+          height: 1,
+          margin: EdgeInsets.only(bottom: compacto ? 8 : 12),
+          color: AppColors.obsidian.withValues(alpha: 0.12),
+        );
+
+        final contenido = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  margin: const EdgeInsets.only(top: 5, right: 8),
-                  decoration: const BoxDecoration(
+                Text('EL DILEMA', style: etiqueta),
+                const SizedBox(height: 6),
+                Text(
+                  dilema,
+                  style: TextStyle(
                     color: AppColors.obsidian,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    consejo,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      height: 1.25,
-                    ),
+                    fontSize: compacto ? 17 : 19,
+                    fontWeight: FontWeight.w800,
+                    height: 1.25,
                   ),
                 ),
               ],
             ),
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: compacto ? 8 : 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  divisor,
+                  Text(etiquetaRol, style: etiqueta),
+                  const SizedBox(height: 6),
+                  Text(
+                    textoRol,
+                    style: TextStyle(
+                      color: AppColors.obsidian,
+                      fontSize: compacto ? 16 : 18,
+                      fontWeight: FontWeight.w700,
+                      height: 1.3,
+                    ),
+                  ),
+                  if (companero != null) ...[
+                    SizedBox(height: compacto ? 6 : 8),
+                    Text(
+                      companero!,
+                      style: TextStyle(
+                        color: AppColors.obsidian,
+                        fontSize: compacto ? 13 : 14,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                divisor,
+                for (final consejo in consejos)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      consejo,
+                      style: TextStyle(
+                        color: AppColors.obsidian.withValues(alpha: 0.75),
+                        fontSize: compacto ? 13 : 14,
+                        fontWeight: FontWeight.w600,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+
+        // minHeight = alto disponible: spaceBetween reparte el sobrante.
+        // Si el contenido es más alto, FittedBox lo encoge en vez de
+        // desbordar.
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: c.maxWidth,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: c.maxHeight),
+              child: contenido,
+            ),
           ),
-      ],
+        );
+      },
     );
   }
 }

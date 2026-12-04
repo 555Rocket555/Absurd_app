@@ -10,6 +10,71 @@ import '../core/constants/diagnosis_catalog.dart';
 /// Proveedor que produjo una respuesta del Game Master.
 enum FuenteGameMaster { groq, openRouter, bancoLocal }
 
+/// Metadatos de auditoría de una llamada al Game Master: quién respondió,
+/// con qué modelo y cuánto tardó. Se publica en Firebase como `meta_llm`.
+@immutable
+class MetaLlm {
+  /// `generarRonda`, `generarVeredictoRonda` o `generarDiagnosticoFinal`.
+  final String operacion;
+  final FuenteGameMaster fuente;
+
+  /// Modelo remoto que respondió; cadena vacía en el banco local.
+  final String modelo;
+
+  /// Remoto: duración de la llamada que tuvo éxito. Banco local: tiempo total
+  /// hasta caer al respaldo (0 sin claves).
+  final int latenciaMs;
+  final bool exitoRemoto;
+
+  const MetaLlm({
+    required this.operacion,
+    required this.fuente,
+    required this.modelo,
+    required this.latenciaMs,
+    required this.exitoRemoto,
+  });
+
+  Map<String, Object?> toMap() => {
+    'operacion': operacion,
+    'fuente': fuente.name,
+    'modelo': modelo,
+    'latencia_ms': latenciaMs,
+    'exito_remoto': exitoRemoto,
+  };
+
+  /// Inverso de [toMap] (invitados que leen `meta_llm` de Firebase). `null`
+  /// si el mapa no trae una `fuente` reconocible.
+  static MetaLlm? desdeMapa(Map<String, dynamic>? m) {
+    if (m == null) return null;
+    final fuente = FuenteGameMaster.values
+        .where((f) => f.name == m['fuente'])
+        .firstOrNull;
+    if (fuente == null) return null;
+    return MetaLlm(
+      operacion: '${m['operacion'] ?? ''}',
+      fuente: fuente,
+      modelo: '${m['modelo'] ?? ''}',
+      latenciaMs: (m['latencia_ms'] as num?)?.toInt() ?? 0,
+      exitoRemoto: m['exito_remoto'] == true,
+    );
+  }
+
+  /// Texto corto para la etiqueta de depuración, p. ej.
+  /// `GROQ · 120B · 680ms` o `BANCO LOCAL`.
+  String get etiqueta {
+    if (fuente == FuenteGameMaster.bancoLocal) return 'BANCO LOCAL';
+    final proveedor = fuente == FuenteGameMaster.groq ? 'GROQ' : 'OPENROUTER';
+    final tamano = RegExp(r'(\d+)b', caseSensitive: false).firstMatch(modelo);
+    final nombre = tamano != null
+        ? '${tamano.group(1)}B'
+        : modelo.split('/').last.toUpperCase();
+    return '$proveedor · $nombre · ${latenciaMs}ms';
+  }
+
+  @override
+  String toString() => 'MetaLlm(${toMap()})';
+}
+
 /// Salida de [LlmGameMasterService.generarRonda].
 class RondaGenerada {
   /// Categoría del dilema. En respuestas remotas es la primera de las
@@ -24,13 +89,26 @@ class RondaGenerada {
   final String posturaDetractor;
   final FuenteGameMaster fuente;
 
+  /// Auditoría de la llamada que produjo esta ronda.
+  final MetaLlm? meta;
+
   const RondaGenerada({
     required this.categoria,
     required this.dilema,
     required this.posturaDefensor,
     required this.posturaDetractor,
     required this.fuente,
+    this.meta,
   });
+
+  RondaGenerada conMeta(MetaLlm meta) => RondaGenerada(
+    categoria: categoria,
+    dilema: dilema,
+    posturaDefensor: posturaDefensor,
+    posturaDetractor: posturaDetractor,
+    fuente: fuente,
+    meta: meta,
+  );
 }
 
 /// Elemento de `secundarios` en [DiagnosticoGenerado].
@@ -63,6 +141,9 @@ class DiagnosticoGenerado {
   final List<ComentarioSecundario> secundarios;
   final FuenteGameMaster fuente;
 
+  /// Auditoría de la llamada que produjo este diagnóstico.
+  final MetaLlm? meta;
+
   const DiagnosticoGenerado({
     required this.protagonistaId,
     required this.personajeId,
@@ -70,7 +151,18 @@ class DiagnosticoGenerado {
     required this.fraseLapidaria,
     required this.secundarios,
     required this.fuente,
+    this.meta,
   });
+
+  DiagnosticoGenerado conMeta(MetaLlm meta) => DiagnosticoGenerado(
+    protagonistaId: protagonistaId,
+    personajeId: personajeId,
+    diagnostico: diagnostico,
+    fraseLapidaria: fraseLapidaria,
+    secundarios: secundarios,
+    fuente: fuente,
+    meta: meta,
+  );
 }
 
 /// Claves de cada mapa de `resumenJugadores` (contrato de entrada del
@@ -107,7 +199,8 @@ class _Proveedor {
   final String url;
   final String modelo;
 
-  /// Modelo para un único reintento ante `429` o `5xx` (solo Groq).
+  /// Modelo para un único reintento ante `429`, `5xx` o una respuesta que no
+  /// cumple el contrato (`FormatException`). Solo Groq.
   final String? modeloRespaldo;
   final String apiKey;
 
@@ -169,12 +262,15 @@ class LlmGameMasterService {
   );
   static const String _groqModeloPorDefecto = 'openai/gpt-oss-120b';
 
-  /// Reintento único en Groq ante `429` o `5xx` del modelo principal.
+  /// Reintento único en Groq ante `429`, `5xx` o `FormatException` del
+  /// modelo principal.
   static const String _groqModeloRespaldo = 'openai/gpt-oss-20b';
   static const String _openRouterUrl =
       'https://openrouter.ai/api/v1/chat/completions';
-  static const String _openRouterModelo =
-      'meta-llama/llama-3.3-70b-instruct:free';
+
+  /// Enrutador de OpenRouter que elige un modelo `:free` activo (el slug
+  /// fijo `meta-llama/llama-3.3-70b-instruct:free` fue retirado y daba 404).
+  static const String _openRouterModelo = 'openrouter/free';
 
   static const double temperatura = 0.75;
   static const Duration timeout = Duration(seconds: 10);
@@ -183,6 +279,12 @@ class LlmGameMasterService {
   /// responder y ese razonamiento consume del mismo presupuesto: con menos de
   /// 1024 el JSON final puede quedar truncado.
   static const int maxTokens = 2048;
+
+  /// Tope del diagnóstico final (Prompt 3). Con 11 jugadores el JSON lleva
+  /// 10 comentarios en `secundarios` (hasta ~1 400 caracteres) más el
+  /// protagonista y el razonamiento de `gpt-oss`: se da más margen que a las
+  /// rondas (mínimo exigido: 1 600).
+  static const int maxTokensDiagnostico = 3072;
 
   static const String modoDebate = 'debate_absurdo';
   static const String modoSenalados = 'senalados';
@@ -199,6 +301,11 @@ class LlmGameMasterService {
   static const int maxDiagnostico = 300;
   static const int maxComentario = 140;
   static const int maxPalabrasFrase = 8;
+  static const int maxFraseLapidaria = 80;
+
+  static const String opRonda = 'generarRonda';
+  static const String opVeredicto = 'generarVeredictoRonda';
+  static const String opDiagnostico = 'generarDiagnosticoFinal';
 
   final http.Client _cliente;
   final bool _clientePropio;
@@ -206,6 +313,18 @@ class LlmGameMasterService {
   final List<_Proveedor> _proveedores;
 
   static bool _avisoSinClaves = false;
+
+  /// Último [MetaLlm] registrado por operación.
+  final Map<String, MetaLlm> _ultimaMeta = {};
+
+  /// Auditoría de la última llamada a [generarRonda].
+  MetaLlm? get ultimaMetaRonda => _ultimaMeta[opRonda];
+
+  /// Auditoría de la última llamada a [generarVeredictoRonda].
+  MetaLlm? get ultimaMetaVeredicto => _ultimaMeta[opVeredicto];
+
+  /// Auditoría de la última llamada a [generarDiagnosticoFinal].
+  MetaLlm? get ultimaMetaDiagnostico => _ultimaMeta[opDiagnostico];
 
   LlmGameMasterService({
     http.Client? cliente,
@@ -268,11 +387,14 @@ class LlmGameMasterService {
       categoria: categoria,
       historial: historialDilemas,
     );
-    if (!tieneProveedorRemoto) return _sinClaves(local());
+    if (!tieneProveedorRemoto) {
+      return _sinClaves(opRonda, local(), adjuntar: _metaRonda);
+    }
 
     final historial = historialDilemas.map(_normalizar).toSet();
     return _conRespaldo(
-      operacion: 'generarRonda',
+      operacion: opRonda,
+      adjuntar: _metaRonda,
       system: promptRonda,
       user: {
         'modo': senalados ? modoSenalados : modoDebate,
@@ -298,6 +420,8 @@ class LlmGameMasterService {
     );
   }
 
+  static RondaGenerada _metaRonda(RondaGenerada r, MetaLlm m) => r.conMeta(m);
+
   /// Reglas de formato del Prompt 1 (lanza [FormatException] si no se
   /// cumplen). También se aplican al banco local en las pruebas.
   @visibleForTesting
@@ -308,7 +432,7 @@ class LlmGameMasterService {
     FuenteGameMaster fuente = FuenteGameMaster.bancoLocal,
   }) {
     final senalados = modo == modoSenalados;
-    final dilema = _texto(
+    var dilema = _texto(
       json,
       'dilema',
       senalados ? maxDilemaSenalados : maxDilema,
@@ -316,10 +440,15 @@ class LlmGameMasterService {
     _sinTeoria(dilema);
 
     if (senalados) {
-      if (!_inicioSenalamiento.hasMatch(dilema) || !dilema.endsWith('?')) {
-        throw const FormatException(
-          'Señalados exige "¿Quién de esta mesa...?" o "¿Quién de aquí...?"',
-        );
+      // Tolerancia: "Quién de ustedes...?" / "A quién de...?" sin el signo
+      // de apertura.
+      if (_inicioSinApertura.hasMatch(dilema)) dilema = '¿$dilema';
+      // Pregunta directa al grupo: empieza con "¿Quién" o "¿A quién", termina
+      // en "?" y no es una pregunta hipotética o impersonal.
+      if (_preguntaImpersonal.hasMatch(dilema) ||
+          !_inicioSenalamiento.hasMatch(dilema) ||
+          !dilema.endsWith('?')) {
+        throw FormatException('Señalados inválido: "$dilema"');
       }
       return RondaGenerada(
         categoria: categoria,
@@ -349,8 +478,29 @@ class LlmGameMasterService {
     );
   }
 
+  /// Inicio de una pregunta de señalamiento: `¿Quién...` o `¿A quién...`
+  /// (sin distinguir mayúsculas; acepta `quien` sin tilde). Cubre "¿Quién de
+  /// esta mesa / de aquí / de ustedes / del grupo / en esta mesa...",
+  /// "¿A quién de...?" y "¿Quién sería capaz...?".
   static final RegExp _inicioSenalamiento = RegExp(
-    r'^¿Quién de (esta mesa|aqu[ií])(?!\p{L})',
+    r'^¿(a\s+)?qui[eé]n(?!\p{L})',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  static final RegExp _inicioSinApertura = RegExp(
+    r'^(a\s+)?qui[eé]n(?!\p{L})',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  /// Preguntas hipotéticas o impersonales que no señalan a nadie de la mesa
+  /// ("¿Qué harías si...?", "¿Está bien...?", "¿Es correcto...?",
+  /// "¿Crees que...?", "¿Alguna vez...?"), y "¿Quién crees que...?", que pide
+  /// una opinión en lugar de señalar.
+  static final RegExp _preguntaImpersonal = RegExp(
+    r'^¿?\s*(qu[eé]\s+har[ií]as|est[aá]\s+bien|es\s+correcto|crees\s+que'
+    r'|alguna\s+vez|(a\s+)?qui[eé]n\s+crees\s+que)(?!\p{L})',
     caseSensitive: false,
     unicode: true,
   );
@@ -384,10 +534,10 @@ class LlmGameMasterService {
       ganadorAlias: ganadorAlias,
       conteoVotos: conteoVotos,
     );
-    if (!tieneProveedorRemoto) return _sinClaves(local());
+    if (!tieneProveedorRemoto) return _sinClaves(opVeredicto, local());
 
     return _conRespaldo(
-      operacion: 'generarVeredictoRonda',
+      operacion: opVeredicto,
       system: promptVeredicto,
       user: {
         'modo': modo,
@@ -416,18 +566,26 @@ class LlmGameMasterService {
       for (final m in resumenJugadores) _ResumenNormalizado.desdeMapa(m),
     ];
     // El protagonista lo decide Flutter (mayor puntuación; desempate por
-    // intensidad y orden de sala). El modelo solo lo describe.
-    final protagonista = _BancoLocal.protagonistaPorPuntuacion(jugadores);
+    // debates jugados, coherencia y azar). El modelo solo lo describe.
+    final protagonista = _BancoLocal.protagonistaPorPuntuacion(
+      jugadores,
+      random: _random,
+    );
     final protaId = protagonista.playerId;
 
-    DiagnosticoGenerado local() =>
-        _BancoLocal.diagnostico(random: _random, jugadores: jugadores);
+    DiagnosticoGenerado local() => _BancoLocal.diagnostico(
+      random: _random,
+      jugadores: jugadores,
+      protagonista: protagonista,
+    );
     if (jugadores.isEmpty || !tieneProveedorRemoto) {
-      return _sinClaves(local());
+      return _sinClaves(opDiagnostico, local(), adjuntar: _metaDiagnostico);
     }
 
     return _conRespaldo(
-      operacion: 'generarDiagnosticoFinal',
+      operacion: opDiagnostico,
+      adjuntar: _metaDiagnostico,
+      topeTokens: maxTokensDiagnostico,
       system: promptDiagnostico,
       user: {
         'protagonista_id': protaId,
@@ -449,9 +607,19 @@ class LlmGameMasterService {
           );
         }
 
+        // Un personaje fuera de catálogo invalida toda la respuesta: el texto
+        // se escribió para un personaje que la carta no puede mostrar.
+        final personaje = prota['personaje_id'];
+        final personajeId = personaje is String
+            ? personaje.trim().toLowerCase()
+            : '';
+        if (!DiagnosisCatalog.characters.containsKey(personajeId)) {
+          throw const FormatException('personaje_id fuera de catálogo');
+        }
+
         final diagnostico = _texto(prota, 'diagnostico', maxDiagnostico);
-        final frase = _texto(prota, 'frase_lapidaria', 120);
-        if (frase.split(RegExp(r'\s+')).length > maxPalabrasFrase + 4) {
+        final frase = _texto(prota, 'frase_lapidaria', maxFraseLapidaria);
+        if (frase.split(RegExp(r'\s+')).length > maxPalabrasFrase + 2) {
           throw const FormatException('frase_lapidaria demasiado larga');
         }
 
@@ -467,7 +635,6 @@ class LlmGameMasterService {
             final limpio = c.trim();
             if (id == protaId || limpio.isEmpty) continue;
             if (limpio.length > maxComentario * 1.25) continue;
-            if (_mencionaTeoria(limpio)) continue;
             remotos.putIfAbsent(id, () => limpio);
           }
         }
@@ -486,7 +653,7 @@ class LlmGameMasterService {
 
         return DiagnosticoGenerado(
           protagonistaId: protaId,
-          personajeId: validarPersonajeId(prota['personaje_id']),
+          personajeId: personajeId,
           diagnostico: diagnostico,
           fraseLapidaria: _entreComillas(frase),
           secundarios: secundarios,
@@ -496,6 +663,11 @@ class LlmGameMasterService {
       local: local,
     );
   }
+
+  static DiagnosticoGenerado _metaDiagnostico(
+    DiagnosticoGenerado d,
+    MetaLlm m,
+  ) => d.conMeta(m);
 
   /// Devuelve [id] si pertenece a [DiagnosisCatalog]; si no,
   /// [personajePorDefecto].
@@ -515,7 +687,11 @@ class LlmGameMasterService {
   // Transporte y validación
   // ---------------------------------------------------------------------------
 
-  Future<T> _sinClaves<T>(T valor) {
+  Future<T> _sinClaves<T>(
+    String operacion,
+    T valor, {
+    T Function(T valor, MetaLlm meta)? adjuntar,
+  }) {
     if (!_avisoSinClaves) {
       _avisoSinClaves = true;
       debugPrint(
@@ -523,12 +699,32 @@ class LlmGameMasterService {
         '(--dart-define-from-file=env.json): se usa el banco local.',
       );
     }
-    return SynchronousFuture<T>(valor);
+    final meta = MetaLlm(
+      operacion: operacion,
+      fuente: FuenteGameMaster.bancoLocal,
+      modelo: '',
+      latenciaMs: 0,
+      exitoRemoto: false,
+    );
+    return SynchronousFuture<T>(_registrar(meta, valor, adjuntar));
+  }
+
+  /// Guarda [meta] como la última de su operación y la adjunta al resultado.
+  T _registrar<T>(
+    MetaLlm meta,
+    T valor,
+    T Function(T valor, MetaLlm meta)? adjuntar,
+  ) {
+    _ultimaMeta[meta.operacion] = meta;
+    return adjuntar == null ? valor : adjuntar(valor, meta);
   }
 
   /// Intenta cada proveedor en orden (Groq → OpenRouter). Un timeout, un
   /// error HTTP, JSON inválido o una respuesta que no cumple el contrato pasan
-  /// al siguiente; si todos fallan, devuelve [local].
+  /// al siguiente; si todos fallan, devuelve [local]. Ante `429`, `5xx` o
+  /// [FormatException] del modelo principal se reintenta una vez con
+  /// `modeloRespaldo`. Cada intento se mide y se registra en consola, y el
+  /// resultado lleva su [MetaLlm] (ver [adjuntar] y `ultimaMeta*`).
   Future<T> _conRespaldo<T>({
     required String operacion,
     required String system,
@@ -536,33 +732,63 @@ class LlmGameMasterService {
     required T Function(Map<String, dynamic> json, FuenteGameMaster fuente)
     parsear,
     required T Function() local,
+    T Function(T valor, MetaLlm meta)? adjuntar,
+    int topeTokens = maxTokens,
   }) async {
+    final total = Stopwatch()..start();
     for (final proveedor in _proveedores) {
       final modelos = [proveedor.modelo, ?proveedor.modeloRespaldo];
       for (var i = 0; i < modelos.length; i++) {
         final modelo = modelos[i];
+        final reloj = Stopwatch()..start();
         try {
-          final r = await _llamar(proveedor, modelo, system, user);
-          return parsear(r.json, r.fuente);
+          final r = await _llamar(proveedor, modelo, system, user, topeTokens);
+          final valor = parsear(r.json, r.fuente);
+          final ms = reloj.elapsedMilliseconds;
+          debugPrint(
+            '[LlmGameMaster] OK $operacion | ${proveedor.nombre} ($modelo) | '
+            '${ms}ms | ${jsonEncode(r.json)}',
+          );
+          final meta = MetaLlm(
+            operacion: operacion,
+            fuente: r.fuente,
+            modelo: modelo,
+            latenciaMs: ms,
+            exitoRemoto: true,
+          );
+          return _registrar<T>(meta, valor, adjuntar);
         } catch (e) {
           debugPrint(
-            '[LlmGameMaster] $operacion vía ${proveedor.nombre} ($modelo): $e',
+            '[LlmGameMaster] $operacion vía ${proveedor.nombre} ($modelo) | '
+            '${reloj.elapsedMilliseconds}ms: $e',
           );
-          // Solo 429/5xx justifican el reintento con el modelo de respaldo;
-          // cualquier otro fallo pasa directo al siguiente proveedor.
-          final reintentar = e is _ErrorHttp && e.reintentable;
+          // 429/5xx o una respuesta fuera de contrato justifican el reintento
+          // con el modelo de respaldo; cualquier otro fallo (timeout, red,
+          // 4xx) pasa directo al siguiente proveedor.
+          final reintentar =
+              (e is _ErrorHttp && e.reintentable) || e is FormatException;
           if (!reintentar) break;
         }
       }
     }
-    debugPrint('[LlmGameMaster] $operacion: se usa el banco local.');
+    final T valor;
     try {
-      return local();
+      valor = local();
     } catch (e) {
       // El banco local es estático; esto solo cubriría un error de programación.
       debugPrint('[LlmGameMaster] $operacion: fallo del banco local: $e');
       rethrow;
     }
+    final ms = total.elapsedMilliseconds;
+    debugPrint('[LlmGameMaster] FALLBACK $operacion | bancoLocal | ${ms}ms');
+    final meta = MetaLlm(
+      operacion: operacion,
+      fuente: FuenteGameMaster.bancoLocal,
+      modelo: '',
+      latenciaMs: ms,
+      exitoRemoto: false,
+    );
+    return _registrar<T>(meta, valor, adjuntar);
   }
 
   Future<_RespuestaRemota> _llamar(
@@ -570,6 +796,7 @@ class LlmGameMasterService {
     String modelo,
     String system,
     Map<String, dynamic> user,
+    int topeTokens,
   ) async {
     final respuesta = await _cliente
         .post(
@@ -585,12 +812,15 @@ class LlmGameMasterService {
             'temperature': temperatura,
             // Groq usa `max_completion_tokens`; OpenRouter, `max_tokens`.
             if (p.fuente == FuenteGameMaster.groq)
-              'max_completion_tokens': maxTokens
+              'max_completion_tokens': topeTokens
             else
-              'max_tokens': maxTokens,
+              'max_tokens': topeTokens,
             // Razonamiento breve en gpt-oss: menos latencia frente al timeout.
             if (modelo.startsWith('openai/gpt-oss')) 'reasoning_effort': 'low',
-            'response_format': {'type': 'json_object'},
+            // Solo Groq: varios modelos `:free` de OpenRouter rechazan
+            // `response_format`; ahí basta con [extraerJson].
+            if (p.fuente == FuenteGameMaster.groq)
+              'response_format': {'type': 'json_object'},
             'messages': [
               {'role': 'system', 'content': system},
               {'role': 'user', 'content': jsonEncode(user)},
@@ -650,22 +880,40 @@ class LlmGameMasterService {
     return t;
   }
 
-  static final List<RegExp> _teoria = [
-    for (final nombre in {
+  /// Los 14 pensadores oficiales de Absurd APP. Durante las rondas no puede
+  /// aparecer ninguno (ni por nombre completo ni por apellido suelto).
+  static const List<String> pensadoresOficiales = [
+    'Immanuel Kant',
+    'John Stuart Mill',
+    'Joshua Greene',
+    'Lawrence Kohlberg',
+    'Jonathan Haidt',
+    'Michel Foucault',
+    'Friedrich Nietzsche',
+    'Karl Marx',
+    'Zygmunt Bauman',
+    'Albert Bandura',
+    'Albert Camus',
+    'Arthur Schopenhauer',
+    'Jean-Paul Sartre',
+    'Simone de Beauvoir',
+  ];
+
+  /// Nombre completo + apellido suelto (si tiene al menos 4 letras) de cada
+  /// pensador oficial y de cada `filosofo` del catálogo de diagnóstico.
+  static Set<String> get _nombresProhibidos => {
+    for (final nombre in [
+      ...pensadoresOficiales,
       ...DiagnosisCatalog.characters.values.map((c) => c.filosofo),
-      'Aristóteles',
-      'Platón',
-      'Sócrates',
-      'Hobbes',
-      'Rousseau',
-      'Locke',
-      'Hume',
-      'Bentham',
-      'Rawls',
-      'Freud',
-      'Beauvoir',
-      'Kohlberg',
-    })
+    ]) ...[
+      nombre.trim(),
+      if (nombre.trim().split(RegExp(r'\s+')).last.length >= 4)
+        nombre.trim().split(RegExp(r'\s+')).last,
+    ],
+  };
+
+  static final List<RegExp> _teoria = [
+    for (final nombre in _nombresProhibidos)
       RegExp(
         '(?<!\\p{L})${RegExp.escape(nombre)}(?!\\p{L})',
         caseSensitive: false,
@@ -697,70 +945,62 @@ class LlmGameMasterService {
   /// con `GameCategories` (lo verifica una prueba). Se envía la descripción
   /// de la temática de la ronda en `descripcion_categoria`.
   static const Map<String, String> tematicas = {
-    'Mal Menor': 'Elegir entre dos daños, pérdidas o traiciones inevitables donde nadie sale limpio.',
-    'Doble Moral': 'Contradicciones flagrantes entre lo que una persona presume en público y lo que hace en privado.',
-    'Vínculos Líquidos': 'Amistades por conveniencia, ghosting, lealtad condicional y relaciones desechables cuando dejan de ser útiles.',
-    'Tribunal Digital': 'Escarnio en redes sociales, capturas filtradas, cancelación pública y búsqueda de validación en internet.',
-    'Coartadas Perfectas': 'Mentiras elaboradas, excusas cínicas y encubrimientos entre amigos o parejas para evadir consecuencias.',
-    'Caos Cotidiano': 'Egoísmo diario, abuso de confianza en grupo, dinero, favores no devueltos y fricciones de convivencia.',
+    'Mal Menor': 'Calcula el costo humano de decidir en frío: el choque entre la utilidad práctica que beneficia a la mayoría y el apego emocional hacia alguien cercano; romper una promesa o traicionar a uno para evitar un daño mayor al grupo; elegir entre obedecer la norma por miedo al castigo, buscar aprobación social o sostener un principio propio cuando nadie mira; y el cálculo frío de poder y eficacia que pone el resultado práctico por encima de los escrúpulos tradicionales, donde el fin justifica los medios si se conserva el control. Aterrízalo en ascensos laborales, secretos familiares, dinero compartido o crisis de equipo.',
+    'Doble Moral': 'Expón la incoherencia entre el discurso público y la conducta privada: exigir reglas universales a los demás mientras uno se fabrica una excepción cómoda; disfrazar el resentimiento o la envidia de superioridad moral; y caer en la "mala fe", autoengañándose para fingir que no tenías otra opción cuando en realidad elegiste tu conveniencia. Aterrízalo en relaciones de pareja, política cotidiana, críticas entre amigos o privilegios laborales.',
+    'Vínculos Líquidos': 'Explora la fragilidad afectiva y el intercambio utilitario en las relaciones modernas: tratar amistades, parejas o contactos como vínculos desechables sin compromiso que se mantienen solo mientras son rentables, cómodos o entretenidos; reducir el afecto a transacciones de estatus, favores o estabilidad económica y cortar lazos de golpe para evitar el desgaste emocional.',
+    'Tribunal Digital': 'Retrata la vigilancia mutua y el moralismo tribal en la vida conectada: el panóptico cotidiano donde todos se observan, guardan evidencia y autocensuran por miedo al escrutinio; los juicios viscerales e impulsivos donde la razón solo sirve para justificar la indignación del grupo, exhibir fallos ajenos o comprar validación pública con poses virtuosas.',
+    'Coartadas Perfectas': 'Disecciona los mecanismos de desconexión moral y autojustificación: usar eufemismos para maquillar una deslealtad, diluir la culpa diciendo "todos lo hacen", culpar a las circunstancias o a la víctima, y construir argumentos impecables a posteriori para absolverse de un acto egoísta sin sentir remordimiento.',
+    'Caos Cotidiano': 'Confronta el absurdo de las convenciones sociales, el egoísmo instintivo y la evasión de responsabilidad: desnudar lo ridículo de las cortesías forzadas en la convivencia diaria, despreciar sin pudor la etiqueta y las apariencias sociales para vivir sin fingir, anteponer el impulso o comodidad individual sobre el bienestar del grupo, y huir de la libertad adulta delegando en otros las consecuencias de las propias decisiones.',
   };
 
-  static String get _tematicasParaPrompt =>
-      [for (final e in tematicas.entries) '  * ${e.key}: ${e.value}']
-          .join('\n');
-
-  static final String promptRonda =
-      '''
-Eres el Game Master de "Absurd APP", un juego de fiesta para amigos reunidos en la misma sala. En cada ronda lanzas UN dilema que provoque fricción moral, risas y discusión.
+  static const String promptRonda = '''
+Eres el Game Master de "Absurd APP", una experiencia de fricción ética y psicológica para un grupo de 3 a 11 amigos reunidos cara a cara. Tu función es traducir tensiones reales de la filosofía moral y la psicología social a situaciones cotidianas incómodas, sin revelar jamás los nombres de los autores ni usar jerga académica durante las rondas.
 
 RECIBES:
 - "modo": "debate_absurdo" o "senalados".
-- "categoria": la ÚNICA temática de esta ronda.
-- "descripcion_categoria": el tipo exacto de conflicto que exige esa temática.
+- "categoria": la ÚNICA temática activa de esta ronda.
+- "descripcion_categoria": el mecanismo ético y psicológico exacto que debes encarnar en un caso cotidiano.
 - "historial_dilemas": dilemas ya jugados en esta partida.
 
-TEMÁTICAS (referencia):
-$_tematicasParaPrompt
+REGLAS ESTRICTAS:
+1. Fidelidad conceptual: el conflicto central debe nacer directamente del mecanismo descrito en "descripcion_categoria", aterrizado a decisiones reales de amistad, pareja, dinero, trabajo, familia o vida digital.
+2. Profundidad sin academicismo: está PROHIBIDO mencionar filósofos, autores, pensadores, escuelas o términos técnicos. Traduce la teoría a español latinoamericano coloquial, agudo y directo.
+3. Tensión genuina: evita caricaturas absurdas o chistes triviales. Ambas posturas deben tener un argumento adulto y reconocible (pragmatismo frío vs. lealtad, autonomía vs. compromiso, utilidad vs. principio).
+4. Sin repeticiones: no repitas ni parafrasees temas de "historial_dilemas" ni copies los ejemplos de este mensaje.
+5. Jugable entre amigos: sin violencia física real, contenido sexual explícito ni discriminación.
 
-REGLAS GENERALES:
-1. El conflicto central debe corresponder exactamente a "descripcion_categoria". No mezcles temáticas ni derives a otra.
-2. Español latinoamericano coloquial, directo y provocador. Frases cortas y situaciones cotidianas reconocibles.
-3. No repitas ni parafrasees temas de "historial_dilemas" y no copies los ejemplos de este mensaje.
-4. PROHIBIDO mencionar filósofos, autores, pensadores, escuelas de pensamiento o cualquier teoría o término académico. Nada de moralejas.
-5. Jugable entre amigos: sin violencia real, contenido sexual explícito ni discriminación.
+MODO "debate_absurdo" (dos jugadores, o dos parejas en mesas de 7 o más, debaten en voz alta y los demás votan qué postura convenció más):
+- "dilema": situación cotidiana concreta donde alguien toma una decisión moralmente ambigua o egoísta inspirada en "descripcion_categoria". Debe ser una afirmación, no una pregunta. Máximo 160 caracteres.
+- "postura_defensor": defensa pragmática, utilitaria o de autonomía individual que justifica la decisión sin sonar caricaturesca. Máximo 130 caracteres.
+- "postura_detractor": crítica ética o relacional que expone el costo humano, la incoherencia o la ruptura de confianza. Máximo 130 caracteres.
+Ejemplo válido (categoria "Vínculos Líquidos"):
+{"dilema": "Dejas de hablarle poco a poco a un amigo de años porque su etapa de vida ya no te aporta nada nuevo.", "postura_defensor": "Nadie le debe permanencia eterna a otro; soltar vínculos que ya no suman es honestidad emocional.", "postura_detractor": "Desechar a alguien cuando deja de ser útil no es madurez, es tratar a las personas como mercancía."}
 
-MODO "debate_absurdo" (dos jugadores debaten en voz alta y el resto vota quién convenció más):
-- "dilema": situación cotidiana concreta e incómoda, centrada en la temática, donde alguien toma una decisión egoísta o polémica. Es una afirmación, no una pregunta. Máximo 160 caracteres.
-- "postura_defensor": argumento pragmático, cínico o egoísta que justifica hacer esa acción. Máximo 130 caracteres.
-- "postura_detractor": argumento directo que condena esa acción como traición, abuso o cobardía. Máximo 130 caracteres.
-Ejemplo válido (categoria "Caos Cotidiano"):
-{"dilema": "Tu roomie se come la comida que marcaste con tu nombre y dice que en una casa todo es de todos.", "postura_defensor": "Si la dejas en el refri compartido, es comunitaria. Marcarla con tu nombre es pura tacañería.", "postura_detractor": "Comerse lo ajeno con discurso de comuna es abuso de confianza. Que se compre su propio yogurt."}
-
-MODO "senalados" (toda la mesa vota en secreto a cuál de los presentes le queda mejor la pregunta):
-- "dilema": obligatoriamente una pregunta de señalamiento social directa al grupo presente. Debe empezar exactamente con "¿Quién de esta mesa..." o "¿Quién de aquí..." y exponer un rasgo, una hipocresía o una reacción probable alineada con la temática. Máximo 150 caracteres. Prohibido plantear dilemas hipotéticos impersonales ("¿Qué harías si...?", "¿Está bien...?").
+MODO "senalados" (los jugadores votan en secreto a cuál de los presentes le queda mejor la pregunta):
+- "dilema": pregunta directa de observación psicológica dirigida al grupo presente. Debe iniciar con "¿Quién de esta mesa...", "¿Quién de aquí...", "¿Quién de ustedes...", "¿Quién del grupo...", "¿Quién en esta mesa...", "¿A quién de..." o "¿Quién sería capaz...", terminar con "?" y exponer un mecanismo de autoengaño, conveniencia o reacción moral alineado con "descripcion_categoria". Máximo 150 caracteres. Prohibido plantear dilemas hipotéticos impersonales ("¿Qué harías si...?", "¿Está bien...?", "¿Es correcto...?", "¿Crees que...?", "¿Alguna vez...?").
 - "postura_defensor": "" y "postura_detractor": "" (cadenas vacías).
-Ejemplo válido (categoria "Doble Moral"):
-{"dilema": "¿Quién de esta mesa da consejos de ahorro mientras paga a meses unos tenis que no necesitaba?", "postura_defensor": "", "postura_detractor": ""}
+Ejemplo válido (categoria "Coartadas Perfectas"):
+{"dilema": "¿Quién de ustedes es capaz de justificar cualquier error propio hasta convencer a los demás de que fue culpa de las circunstancias?", "postura_defensor": "", "postura_detractor": ""}
 
 Responde únicamente con un objeto JSON válido, sin texto adicional:
 {"dilema": "string", "postura_defensor": "string", "postura_detractor": "string"}''';
 
   static const String promptVeredicto = '''
-Eres el juez satírico de "Absurd APP". Acaba de cerrarse la votación de una ronda y dictas sentencia sobre cómo votó la mesa.
+Eres el juez satírico de "Absurd APP". Acaba de cerrarse la votación de una ronda y dictas sentencia sobre lo que reveló la mesa.
 
 RECIBES:
-- "modo": "debate_absurdo" (el público eligió al debatiente más convincente) o "senalados" (la mesa señaló a quien mejor encaja con la pregunta).
+- "modo": "debate_absurdo" (el jurado eligió qué postura convenció más) o "senalados" (la mesa señaló a quien mejor encaja con la pregunta).
 - "dilema": el dilema o la pregunta de la ronda.
 - "ganador_alias": ganador del debate o el más señalado. Si hubo empate, los empatados unidos con " y ". "nadie" si no hubo votos.
 - "conteo_votos": objeto alias -> votos recibidos.
 
 REGLAS:
 1. Entre 1 y 2 oraciones, máximo 220 caracteres en total.
-2. Humor seco, mordaz y observador: búrlate de la dinámica de la mesa, de lo que su voto revela de ellos o de la paliza o el empate.
-3. Menciona el alias del ganador o del señalado. Si hubo empate, ríete de la indecisión colectiva.
+2. Humor negro seco, mordaz y observador: expón qué revela el voto sobre la complicidad, el cinismo o la cobardía del grupo.
+3. Menciona el alias del ganador o del señalado. Si hubo empate, señala la tibieza de la mesa por evitar tomar partido.
 4. Sin moralejas, consejos ni lecciones.
 5. PROHIBIDO mencionar filósofos, autores o teoría académica.
-6. Español latinoamericano coloquial.
+6. Español latinoamericano coloquial y adulto.
 
 Responde únicamente con un objeto JSON válido, sin texto adicional:
 {"veredicto": "string"}''';
@@ -768,34 +1008,26 @@ Responde únicamente con un objeto JSON válido, sin texto adicional:
   /// Perfil de conducta de referencia de cada `personaje_id` (mismo orden y
   /// claves que [DiagnosisCatalog.characters]).
   static const Map<String, String> perfilesPersonaje = {
-    'abogado_diablo':
-        'defiende posturas indefendibles usando su libertad como excusa',
-    'policia_moral':
-        'juzga con reglas absolutas pero busca tecnicismos cuando le conviene',
-    'calculadora_humana': 'justifica cualquier traición diciendo que es por el bien de la mayoría',
+    'abogado_diablo': 'defiende posturas moralmente incómodas usando la autonomía individual como coartada',
+    'policia_moral': 'exige reglas universales al grupo mientras se concede excepciones privadas',
+    'calculadora_humana': 'justifica cualquier daño cercano apelando a un beneficio mayor calculado',
     'martillo_sin_piedad':
-        'gana debates aplastando argumentos emocionales sin empatía',
-    'pesimista_profesional':
-        'pierde o es señalado con resignación ante la miseria humana',
-    'amante_liquido': 'cambia de lealtad y de postura en cada ronda sin comprometerse con nadie',
-    'vigilante_panoptico':
-        'observa en silencio y vota para castigar al que intenta liderar',
-    'sindicalista_caos': 'organiza al grupo contra el que va ganando o culpa al sistema al perder',
-    'rebelde_absurdo':
-        'argumenta las posturas más ridículas con humor y calma absoluta',
+        'desmonta argumentos emocionales con lógica fría y sin concesiones',
+    'pesimista_profesional': 'asume la derrota o el señalamiento como confirmación del egoísmo ajeno',
+    'amante_liquido': 'evita compromisos duraderos y cambia de lealtad según la conveniencia de cada ronda',
+    'vigilante_panoptico': 'observa en silencio y usa su voto para castigar al que intenta destacarse',
+    'sindicalista_caos': 'cuestiona la legitimidad del grupo cuando pierde o articula alianzas contra el líder',
+    'rebelde_absurdo': 'sostiene posturas imposibles con lucidez irónica frente al absurdo de la norma',
     'detective_excusas':
-        'destaca en Señalados desmantelando las fachadas de sus amigos',
+        'expone en Señalados las racionalizaciones y autoengaños de la mesa',
     'operador_tranvias':
-        'resuelve dilemas extremos en segundos con frialdad pragmática',
-    'tribalista_incondicional':
-        'vota por lealtad emocional a sus amigos ignorando la lógica',
+        'resuelve dilemas de daño inevitable sin culpa ni vacilación emocional',
+    'tribalista_incondicional': 'prioriza la lealtad al círculo cercano por encima de cualquier coherencia lógica',
     'nino_estrellitas':
-        'evita conflictos para quedar bien con todos y salir sin señalamientos',
-    'arquitecto_coartadas':
-        'muy señalado, pero siempre se justifica culpando a las circunstancias',
-    'principe_sombras':
-        'manipula la conversación para desviar votos hacia otros',
-    'cinico_barril': 'se burla de la solemnidad del debate con sarcasmo brutal y aun así gana',
+        'mantiene una neutralidad calculada para salir ileso de toda fricción',
+    'arquitecto_coartadas': 'acumula señalamientos pero diluye su responsabilidad culpando al contexto',
+    'principe_sombras': 'influye en la percepción de la mesa sin exponerse directamente en el estrado',
+    'cinico_barril': 'ridiculiza la solemnidad moral de la mesa y aun así capitaliza los votos',
   };
 
   static String get _catalogoParaPrompt => [
@@ -806,7 +1038,7 @@ Responde únicamente con un objeto JSON válido, sin texto adicional:
 
   static final String promptDiagnostico =
       '''
-Eres el analista satírico de "Absurd APP". La partida terminó y emites el diagnóstico final de la mesa.
+Eres el analista satírico de "Absurd APP". La partida terminó y emites la autopsia moral de la mesa.
 
 RECIBES:
 - "resumen_jugadores": lista de jugadores con "player_id", "alias", "victorias" (debates ganados), "debates_jugados", "senalamientos" (rondas en las que fue el más señalado), "rondas_senalados" (rondas de Señalados jugadas), "coherencia" (0 a 100: porcentaje de sus votos que coincidió con la mesa; null si no votó) y "puntuacion" (victorias + senalamientos).
@@ -816,13 +1048,13 @@ PASO 1. PROTAGONISTA (únicamente el jugador con player_id == "protagonista_id")
 - Devuelve su "player_id" igual a "protagonista_id".
 - Asígnale UN "personaje_id" elegido EXCLUSIVAMENTE de este catálogo cerrado, según el perfil que mejor encaje con sus datos:
 $_catalogoParaPrompt
-- "diagnostico": 2 o 3 oraciones satíricas (máximo 300 caracteres) que revelen su arquitectura moral a partir de sus datos reales. Puedes mencionar al pensador asociado a su personaje; a nadie más.
+- "diagnostico": 2 o 3 oraciones de humor negro seco (máximo 300 caracteres) que revelen su arquitectura moral a partir de sus datos reales. Puedes mencionar al pensador asociado a su personaje; a ningún otro autor.
 - "frase_lapidaria": frase en primera persona, máximo 8 palabras, sin comillas.
 
 PASO 2. SECUNDARIOS (todos los jugadores excepto el protagonista, sin omitir a ninguno):
-- "comentario": 1 o 2 líneas (máximo 140 caracteres) con humor seco que incluyan su alias y expliquen por qué pasó demasiado desapercibido para merecer un arquetipo propio, apoyándote en sus datos. Sin filósofos ni teoría académica. No repitas la misma idea entre jugadores.
+- "comentario": 1 o 2 líneas (máximo 140 caracteres) con ironía seca que incluyan su alias y expliquen por qué pasó demasiado desapercibido para merecer un arquetipo propio, apoyándote en sus datos. No repitas la misma idea entre jugadores.
 
-Español latinoamericano coloquial. Responde únicamente con un objeto JSON válido, sin texto adicional:
+Español latinoamericano coloquial y adulto. Responde únicamente con un objeto JSON válido, sin texto adicional:
 {"protagonista": {"player_id": "string", "personaje_id": "string", "diagnostico": "string", "frase_lapidaria": "string"}, "secundarios": [{"player_id": "string", "comentario": "string"}]}''';
 }
 
@@ -861,9 +1093,6 @@ class _ResumenNormalizado {
 
   int get puntuacion => victorias + senalamientos;
 
-  /// Desempate: premia haber debatido.
-  int get intensidad => victorias * 2 + senalamientos * 2 + debatesJugados;
-
   Map<String, dynamic> aMapa() => {
     ResumenJugadorKeys.playerId: playerId,
     ResumenJugadorKeys.alias: alias,
@@ -899,15 +1128,12 @@ class _DilemaLocal {
 }
 
 /// Banco local estático: último eslabón del respaldo. Respeta los mismos
-/// contratos y reglas de tono que los prompts.
+/// contratos, marcos teóricos y reglas de tono que los prompts.
 class _BancoLocal {
   _BancoLocal._();
 
   // --- Prompt 1 --------------------------------------------------------------
 
-  /// Primer dilema no usado de [categoria]. Si esa temática se agotó, el
-  /// primero no usado de otra (y devuelve esa categoría para que la etiqueta
-  /// sea fiel). Si se agotó todo el banco, repite el primero de [categoria].
   static RondaGenerada ronda({
     required String modo,
     required String categoria,
@@ -916,8 +1142,10 @@ class _BancoLocal {
     final pool = modo == LlmGameMasterService.modoSenalados
         ? _senalados
         : _debate;
-    final usados = historial.toSet();
-    final disponibles = pool.where((d) => !usados.contains(d.dilema));
+    final usados = historial.map(LlmGameMasterService._normalizar).toSet();
+    final disponibles = pool.where(
+      (d) => !usados.contains(LlmGameMasterService._normalizar(d.dilema)),
+    );
     final elegido =
         disponibles.where((d) => d.categoria == categoria).firstOrNull ??
         disponibles.firstOrNull ??
@@ -935,119 +1163,119 @@ class _BancoLocal {
   ];
 
   static const List<_DilemaLocal> _debate = [
-    // Mal Menor
+    // Mal Menor (Mill, Greene, Kohlberg)
     _DilemaLocal(
       'Mal Menor',
-      'Delatas a tu compañero que roba material de la oficina para que no despidan a todo el equipo.',
-      'Era él o todos: entregar a uno para salvar diez sueldos es simple aritmética.',
-      'Vendiste a un compañero para salvarte tú. Eso no es sacrificio, es traición con excusa.',
-    ),
-    _DilemaLocal(
-      'Mal Menor',
-      'Cancelas la mudanza de tu mejor amiga para cubrir un turno extra que necesitas para pagar la renta.',
-      'La renta no espera y la amistad sí: primero sobrevivir, luego cargar cajas.',
-      'Siempre hay otro turno; amigos que te ayudan, no. La dejaste sola por dinero.',
+      'Ocultas que el nuevo socio de tu mejor amigo ya estafó antes, porque esa inversión salva los empleos de diez personas.',
+      'Diez familias comiendo pesan más que la ingenuidad de un amigo; a veces hacer lo correcto exige ensuciarse.',
+      'Decidir quién merece salir herido no te vuelve sabio, te vuelve cómplice de una traición calculada.',
     ),
     _DilemaLocal(
       'Mal Menor',
-      'Le niegas a tu hermano el préstamo para su deuda porque ya apartaste ese dinero para tu boda.',
-      'Tu boda es tu futuro y su deuda es su mala decisión. No puedes rescatar a todos.',
-      'Elegiste flores y pastel antes que a tu propia sangre. Qué fiesta tan bonita vas a tener.',
+      'Aceptas el ascenso que le prometieron a tu compañero tras su despido injusto, sabiendo que si renuncias cierran el área.',
+      'Tu renuncia no le devuelve su puesto, pero sí deja sin sustento al resto del equipo. El daño ya estaba hecho.',
+      'Cobrar sobre el cadáver laboral de un colega es validar la injusticia con tal de quedarte con la silla.',
     ),
-    // Doble Moral
+    _DilemaLocal(
+      'Mal Menor',
+      'Delatas en anónimo el fraude académico de tu amigo para evitar que anulen el proyecto de graduación de todo el equipo.',
+      'Sacrificar a quien hizo trampa para salvar el esfuerzo honesto de cuatro personas es pura justicia.',
+      'Entregar a un amigo por la espalda para blindar tu título es convertir la lealtad en moneda de cambio.',
+    ),
+    // Doble Moral (Kant, Nietzsche, Sartre)
     _DilemaLocal(
       'Doble Moral',
-      'Tu amiga que predica comer sano y sin azúcar se devora a escondidas una caja de donas en el coche.',
-      'Predicar no obliga a ser santa: su ejemplo en público inspira y lo privado es su asunto.',
-      'Si vas a dar sermones de salud, come tus donas frente a todos. Lo demás es fraude con filtro.',
+      'Exiges transparencia total a tu pareja, pero ocultas conversaciones comprometedoras alegando que son "asuntos privados".',
+      'La privacidad no es infidelidad; cada quien necesita un espacio propio aunque pida claridad en lo importante.',
+      'Convertir en delito en el otro lo que en ti llamas "intimidad" es la definición exacta de hipocresía.',
     ),
     _DilemaLocal(
       'Doble Moral',
-      'Tu jefe exige puntualidad absoluta y llega una hora tarde todos los viernes sin dar explicaciones.',
-      'Quien manda pone las reglas y también sus excepciones: así funciona cualquier trabajo.',
-      'Exigir lo que no cumples es abuso de poder con reloj ajeno. Que empiece llegando él.',
+      'Criticas en cada reunión el nepotismo y los contactos, pero aceptas un puesto público gracias al favor de un familiar.',
+      'Rechazar una oportunidad por orgullo no cambia el sistema; cualquiera aprovecharía la ventaja si la tuviera.',
+      'Tu discurso contra el privilegio duró exactamente lo que tardaron en ofrecerte una parte del pastel.',
     ),
     _DilemaLocal(
       'Doble Moral',
-      'Tu amigo presume en redes que respeta la privacidad de su pareja y le revisa el celular cada noche.',
-      'Una cosa es lo que defiendes y otra tus inseguridades: nadie es coherente las 24 horas.',
-      'Respeto en público y espionaje en casa: ese discurso es puro disfraz para likes.',
+      'Sermoneas a tus amigos sobre responsabilidad afectiva mientras desapareces semanas sin responder mensajes difíciles.',
+      'Saber qué es lo sano en teoría no te vuelve inmune al agobio; todos fallamos en lo que predicamos.',
+      'Usar vocabulario emocional para exigir empatía y luego huir como cobarde es pura fachada moral.',
     ),
-    // Vínculos Líquidos
+    // Vínculos Líquidos (Bauman, Marx)
     _DilemaLocal(
       'Vínculos Líquidos',
-      'Tu amigo termina una relación de tres años por mensaje y bloquea a su ex en todas las redes.',
-      'Un mensaje es directo y ahorra escenas: si ya se acabó, cortar de raíz es lo más sano.',
-      'Tres años merecen una conversación cara a cara: terminar por chat es cobardía con emojis.',
-    ),
-    _DilemaLocal(
-      'Vínculos Líquidos',
-      'Le haces ghosting a tu amigo de la infancia justo cuando te pide ayuda para conseguir trabajo.',
-      'Las amistades caducan como la leche: si ya no comparten nada, alejarse es honestidad.',
-      'Desaparecer justo cuando te necesita es cobardía pura. Fue tu amigo mientras te servía.',
+      'Cortas una amistad de años sin explicación porque su crisis personal empezó a exigirte tiempo que prefieres invertir en ti.',
+      'Nadie está obligado a cargar problemas ajenos; cuidar tu paz mental también implica soltar vínculos pesados.',
+      'Tratar a los amigos como suscripciones que cancelas cuando dejan de entretenerte es puro egoísmo.',
     ),
     _DilemaLocal(
       'Vínculos Líquidos',
-      'Solo le escribes a tu excompañero de la universidad cuando quieres que te preste su casa en la playa.',
-      'Las relaciones son intercambios: él pone la casa y tú la buena plática. Todos ganan.',
-      'Eso no es amistad, es un hotel con saludos. Lo usas cada verano y lo desechas en otoño.',
+      'Mantienes activa una relación sin futuro solo porque compartir renta y gastos te permite mantener tu nivel de vida.',
+      'Mientras ambos obtengan estabilidad y compañía, el acuerdo funciona; el romanticismo no paga alquileres.',
+      'Usar el afecto ajeno como subsidio financiero mientras buscas algo mejor es deshumanizar a tu pareja.',
     ),
-    // Tribunal Digital
+    _DilemaLocal(
+      'Vínculos Líquidos',
+      'Terminas una relación seria por mensaje de texto y bloqueas todo contacto para evitar una conversación incómoda.',
+      'Cuando una decisión es definitiva, alargar el cierre solo alimenta el drama; cortar rápido es más limpio.',
+      'Ahorrarte la incomodidad de dar la cara demuestra que el otro siempre fue descartable para ti.',
+    ),
+    // Tribunal Digital (Foucault, Haidt)
     _DilemaLocal(
       'Tribunal Digital',
-      'Publicas la captura del mensaje grosero que te mandó tu ex para que todos tus seguidores lo funen.',
-      'Quien escribe groserías debe aguantar que se lean en público: exhibir es justicia rápida.',
-      'Exhibirlo es ganar likes con vergüenza ajena. Bloquear y seguir con tu vida bastaba.',
+      'Compartes en un grupo privado capturas de la crisis de un conocido para indignarte colectivamente y ganar simpatía.',
+      'Comentar lo que alguien expone en público no es delito; todos necesitamos desahogarnos con nuestro círculo.',
+      'Disfrazar el chisme de preocupación moral para sentirte superior en grupo es crueldad de vitrina.',
     ),
     _DilemaLocal(
       'Tribunal Digital',
-      'Tu prima graba al mesero que se equivocó con su orden y sube el video para hacerlo viral.',
-      'El mal servicio merece consecuencias: internet es el único libro de quejas que funciona.',
-      'Arruinarle la vida a alguien por una sopa fría es crueldad con wifi. Pide otra y ya.',
+      'Te sumas al linchamiento digital contra un desconocido por un clip fuera de contexto sin verificar qué ocurrió antes.',
+      'Cuando una conducta parece abusiva, reaccionar rápido envía un mensaje claro; no hace falta ser juez.',
+      'Linchar por impulso para sumar puntos morales en redes te convierte en verdugo sin expediente.',
     ),
     _DilemaLocal(
       'Tribunal Digital',
-      'Tu amigo filtra en el grupo una foto vergonzosa de alguien que lo dejó en visto.',
-      'Si te ignoran, tienes derecho a recordarle al mundo quién es. El visto también es agresión.',
-      'Filtrar una foto por despecho es venganza cobarde. El único exhibido fuiste tú.',
+      'Publicas una buena acción anónima que hiciste por un amigo dejando pistas obvias para que todos sepan que fuiste tú.',
+      'Ayudar sigue siendo ayudar aunque te reconozcan; pretender pureza absoluta es pura pose.',
+      'Si necesitas audiencia para ser generoso, no ayudaste a tu amigo: compraste aplausos a su costa.',
     ),
-    // Coartadas Perfectas
+    // Coartadas Perfectas (Bandura, Haidt)
     _DilemaLocal(
       'Coartadas Perfectas',
-      'Tu mejor amigo te pide que le mientas a su pareja para cubrir una noche que no quiere explicar.',
-      'Cubrirlo es lealtad pura: la amistad va primero y lo que pasó esa noche no es asunto tuyo.',
-      'Cubrirlo te vuelve cómplice: si su pareja pregunta, decir la verdad es lo único decente.',
-    ),
-    _DilemaLocal(
-      'Coartadas Perfectas',
-      'Inventas que murió tu abuela para faltar a una reunión de trabajo aburrida.',
-      'Una mentira inofensiva para salvar tu salud mental vale más que una junta inútil.',
-      'Usar a tu abuela de excusa es tan bajo que mereces que te pregunten por el funeral.',
+      'Convences a tu amigo de que le oculte una infidelidad a su pareja argumentando que confesar solo aliviaría su culpa.',
+      'Confesar un error puntual destruye una relación estable solo para que el culpable duerma tranquilo.',
+      'Llamar "protección" a una mentira sostenida es manipular la realidad para seguir disfrutando la ventaja.',
     ),
     _DilemaLocal(
       'Coartadas Perfectas',
-      'Le dices a tu pareja que tu celular se quedó sin batería para no explicar dónde estuviste toda la noche.',
-      'Una mentira chiquita evita una pelea grande: a veces la paz vale más que la verdad.',
-      'Inventar excusas para evadir explicaciones es la antesala de mentiras más grandes.',
-    ),
-    // Caos Cotidiano
-    _DilemaLocal(
-      'Caos Cotidiano',
-      'Tu amigo pide lo más caro del menú y luego exige dividir la cuenta en partes iguales.',
-      'Dividir parejo es lo más práctico: nadie quiere sacar la calculadora en plena cena.',
-      'Pedir langosta y pagar como si comieras ensalada es abuso de confianza con servilleta.',
+      'Justificas haberte quedado con el crédito de una idea ajena diciendo que "sin tu ejecución nunca habría existido".',
+      'Las ideas sueltas no valen nada; quien las aterriza y asume el riesgo merece el reconocimiento.',
+      'Reescribir la historia para sentirte legítimo dueño del trabajo ajeno es robo con buena oratoria.',
     ),
     _DilemaLocal(
+      'Coartadas Perfectas',
+      'Aceptas un favor de alguien que sabes que está enamorado de ti, convenciéndote de que "nunca prometiste nada".',
+      'Cada adulto es responsable de sus expectativas; aceptar ayuda sin mentir no te vuelve manipulador.',
+      'Explotar la ilusión ajena detrás de una ambigüedad calculada es aprovecharte sin mancharte las manos.',
+    ),
+    // Caos Cotidiano (Camus, Schopenhauer, Beauvoir)
+    _DilemaLocal(
       'Caos Cotidiano',
-      'Tu compañero de depa nunca paga su parte del internet, pero es el que más series descarga.',
-      'El internet cuesta lo mismo lo use o no: que él lo aproveche no te cuesta nada extra.',
-      'Usar sin pagar es vivir a costa de los demás. Que se conecte al wifi del vecino.',
+      'Te niegas a cooperar para el regalo grupal de un compañero que te cae mal, rompiendo la armonía de toda la oficina.',
+      'Fingir afecto con dinero propio solo por presión social es absurdo; la honestidad incomoda pero libera.',
+      'Convertir una cortesía mínima en manifiesto personal es egoísmo disfrazado de autenticidad.',
     ),
     _DilemaLocal(
       'Caos Cotidiano',
-      'Te prestaron dinero hace un año, no lo has devuelto y ya te fuiste de viaje dos veces.',
-      'Las deudas entre amigos no tienen intereses ni prisa: quien presta sabe que hay riesgo.',
-      'Si te alcanza para viajar, te alcanza para pagar. Eso no es deuda, es un robo lento.',
+      'Confirmas asistencia a una cena importante y cancelas veinte minutos antes porque simplemente ya no tienes ganas de salir.',
+      'Forzarte a convivir por compromiso arruina la noche para todos; respetar tu estado de ánimo es más honesto.',
+      'Tu comodidad inmediata no vale más que el tiempo que otros organizaron contando contigo.',
+    ),
+    _DilemaLocal(
+      'Caos Cotidiano',
+      'Consumes sistemáticamente los recursos compartidos del grupo y evades hablar de gastos alegando que "es de mal gusto".',
+      'Llevar contabilidad hasta de un café vuelve mezquina cualquier convivencia; la generosidad debe fluir.',
+      'Llamar "mezquino" a quien pide cuentas es la coartada favorita del que siempre vive a costa de otros.',
     ),
   ];
 
@@ -1055,80 +1283,80 @@ class _BancoLocal {
     // Mal Menor
     _DilemaLocal(
       'Mal Menor',
-      '¿Quién de esta mesa sacrificaría a un amigo para salvar a cinco desconocidos y dormiría tranquilo esa noche?',
+      '¿Quién de esta mesa sacrificaría la confianza de un amigo si los números demostraran que el beneficio compensa el daño?',
     ),
     _DilemaLocal(
       'Mal Menor',
-      '¿Quién de aquí delataría a un compañero de trabajo con tal de no perder su propio bono?',
+      '¿Quién de aquí delataría en secreto a alguien cercano con tal de evitar un castigo colectivo?',
     ),
     _DilemaLocal(
       'Mal Menor',
-      '¿Quién de esta mesa salvaría primero su celular que la mascota de su roomie en un incendio?',
+      '¿Quién de esta mesa tomaría una decisión fría que lastime a uno solo para mantener intacta la paz del grupo?',
     ),
     // Doble Moral
     _DilemaLocal(
       'Doble Moral',
-      '¿Quién de esta mesa critica a los que viven pegados al celular mientras revisa el suyo cada minuto?',
+      '¿Quién de esta mesa juzga con dureza en público exactamente lo mismo que justifica cuando lo hace en privado?',
     ),
     _DilemaLocal(
       'Doble Moral',
-      '¿Quién de aquí exige puntualidad a todo el mundo pero siempre llega veinte minutos tarde con una excusa?',
+      '¿Quién de aquí exige lealtad incondicional a sus amigos mientras mantiene siempre una salida de emergencia?',
     ),
     _DilemaLocal(
       'Doble Moral',
-      '¿Quién de esta mesa presume vida sana en redes y cena papas fritas en la cama a escondidas?',
+      '¿Quién de esta mesa convierte sus propias contradicciones en "procesos personales" y las de otros en defectos?',
     ),
     // Vínculos Líquidos
     _DilemaLocal(
       'Vínculos Líquidos',
-      '¿Quién de aquí terminaría una relación por mensaje y subiría una historia esa misma noche?',
+      '¿Quién de esta mesa desaparecería sin dar explicaciones de una amistad en cuanto dejara de resultarle cómoda?',
     ),
     _DilemaLocal(
       'Vínculos Líquidos',
-      '¿Quién de aquí tiene un ex al que todavía le da like a todas sus fotos "por educación"?',
+      '¿Quién de aquí mide inconscientemente cuánto le aporta cada persona antes de invertir tiempo en ella?',
     ),
     _DilemaLocal(
       'Vínculos Líquidos',
-      '¿Quién de esta mesa solo escribe cuando necesita un favor y desaparece cuando se lo pides tú?',
+      '¿Quién de esta mesa terminaría una relación larga por mensaje para ahorrarse el desgaste de una despedida?',
     ),
     // Tribunal Digital
     _DilemaLocal(
       'Tribunal Digital',
-      '¿Quién de esta mesa ya tiene guardadas capturas de este grupo "por si acaso"?',
+      '¿Quién de esta mesa guarda capturas comprometedoras "por si algún día hacen falta" en una discusión?',
     ),
     _DilemaLocal(
       'Tribunal Digital',
-      '¿Quién de aquí sería el primero en funar a un amigo en redes por un chisme sin confirmar?',
+      '¿Quién de aquí necesita más la aprobación silenciosa de la audiencia que tener realmente la razón?',
     ),
     _DilemaLocal(
       'Tribunal Digital',
-      '¿Quién de esta mesa borraría una foto si no llega a 50 likes en la primera hora?',
+      '¿Quién de esta mesa disfrutaría más ver caer a alguien arrogante que ayudar a quien salió perjudicado?',
     ),
     // Coartadas Perfectas
     _DilemaLocal(
       'Coartadas Perfectas',
-      '¿Quién de aquí tiene siempre una excusa perfectamente ensayada para no ayudar en una mudanza?',
+      '¿Quién de esta mesa tiene tanta labia que logra salir como víctima de un problema que provocó él mismo?',
     ),
     _DilemaLocal(
       'Coartadas Perfectas',
-      '¿Quién de esta mesa culparía al perro de cualquier cosa rota en la casa sin pestañear?',
+      '¿Quién de aquí sabe maquillar cualquier acto egoísta con un discurso tan lógico que casi convence al afectado?',
     ),
     _DilemaLocal(
       'Coartadas Perfectas',
-      '¿Quién de aquí cubriría a un amigo infiel inventando una noche entera de coartadas?',
+      '¿Quién de esta mesa diluye su culpa diciendo "todos habrían hecho lo mismo" cuando cruza una línea?',
     ),
     // Caos Cotidiano
     _DilemaLocal(
       'Caos Cotidiano',
-      '¿Quién de esta mesa pide lo más caro y luego propone dividir la cuenta en partes iguales?',
+      '¿Quién de esta mesa actúa por puro impulso egoísta y luego improvisa una postura rebelde para defenderlo?',
     ),
     _DilemaLocal(
       'Caos Cotidiano',
-      '¿Quién de aquí le debe dinero a alguien de esta mesa y finge que ya se le olvidó?',
+      '¿Quién de aquí cancelaría un compromiso importante en el último minuto solo porque le dio pereza salir?',
     ),
     _DilemaLocal(
       'Caos Cotidiano',
-      '¿Quién de esta mesa se come la comida ajena del refri y jura que no fue?',
+      '¿Quién de esta mesa evade cualquier responsabilidad incómoda fingiendo que "nada es tan grave"?',
     ),
   ];
 
@@ -1149,41 +1377,37 @@ class _BancoLocal {
 
     if (modo == LlmGameMasterService.modoSenalados) {
       if (empate) {
-        return 'La mesa no se puso de acuerdo ni para traicionar: empate entre $ganadorAlias. Todos culpables, nadie responsable.';
+        return 'La mesa se protegió en la ambigüedad: empate entre $ganadorAlias. Todos culpables, nadie responsable.';
       }
       final votos = conteoVotos[ganadorAlias] ?? maximo;
       return elegir([
-        '$ganadorAlias fue entregado sin juicio previo. $votos amigos acaban de confesar lo que realmente piensan.',
-        'Con $votos votos, la mesa ya tenía la respuesta antes de leer la pregunta: $ganadorAlias.',
-        'A $ganadorAlias lo señalaron tan rápido que parecía ensayado. Y probablemente lo estaba.',
+        '$ganadorAlias fue señalado sin titubeos ($votos votos). La mesa llevaba tiempo guardándose esa observación.',
+        'Con $votos votos, $ganadorAlias quedó expuesto frente al grupo. Nadie tuvo que explicar por qué encajaba.',
+        'La mesa dictó sentencia rápida contra $ganadorAlias ($votos votos): la reputación siempre llega antes que la defensa.',
       ]);
     }
 
     if (empate) {
       return elegir([
-        'Empate perfecto. El público prefirió no comprometerse, igual que en sus relaciones.',
-        'Nadie ganó. El jurado votó con la firmeza de un flan en plena licuadora.',
+        'Empate técnico. El jurado evitó tomar partido para no asumir el costo de darle la razón a nadie.',
+        'Nadie convenció al jurado: el empate confirma que la mesa prefiere la tibieza antes que el compromiso.',
       ]);
     }
-    final perdedor = conteoVotos.keys.firstWhere(
-      (a) => a != ganadorAlias,
-      orElse: () => 'el rival',
-    );
     final g = conteoVotos[ganadorAlias] ?? maximo;
-    final p = conteoVotos[perdedor] ?? 0;
     return elegir([
-      '$ganadorAlias convenció a la mesa de algo indefendible. $perdedor sigue buscando el argumento que dejó en el estacionamiento.',
-      '$ganadorAlias ganó $g a $p. A $perdedor le faltó convicción y le sobró sentido común.',
-      'El público le compró el cuento a $ganadorAlias. $perdedor acaba de descubrir que tener razón no sirve de nada.',
+      '$ganadorAlias logró volver razonable una postura incómoda ($g votos). El jurado compró la lógica sobre la culpa.',
+      'Con $g votos, $ganadorAlias impuso su narrativa en la mesa. Tener la razón pesa menos que saber articularla.',
+      'El jurado respaldó a $ganadorAlias ($g votos), demostrando que cualquier egoísmo suena sensato si se argumenta bien.',
     ]);
   }
 
   // --- Prompt 3 --------------------------------------------------------------
 
-  /// Mayor `puntuacion`; desempates: intensidad y orden de sala.
+  /// Mayor `puntuacion`; desempates: `debatesJugados`, `coherencia` y azar.
   static _ResumenNormalizado protagonistaPorPuntuacion(
-    List<_ResumenNormalizado> jugadores,
-  ) {
+    List<_ResumenNormalizado> jugadores, {
+    Random? random,
+  }) {
     if (jugadores.isEmpty) {
       return const _ResumenNormalizado(
         playerId: '',
@@ -1195,22 +1419,30 @@ class _BancoLocal {
         coherencia: null,
       );
     }
+    final rng = random ?? Random();
+    final desempate = {for (final j in jugadores) j.playerId: rng.nextDouble()};
     final orden = [...jugadores];
     orden.sort((a, b) {
       final p = b.puntuacion.compareTo(a.puntuacion);
       if (p != 0) return p;
-      final i = b.intensidad.compareTo(a.intensidad);
-      if (i != 0) return i;
-      return jugadores.indexOf(a).compareTo(jugadores.indexOf(b));
+      final d = b.debatesJugados.compareTo(a.debatesJugados);
+      if (d != 0) return d;
+      final c = (b.coherencia ?? 0).compareTo(a.coherencia ?? 0);
+      if (c != 0) return c;
+      return desempate[a.playerId]!.compareTo(desempate[b.playerId]!);
     });
     return orden.first;
   }
 
+  /// [protagonista] es el ya calculado por `generarDiagnosticoFinal`; se
+  /// reutiliza para que el respaldo local no sortee otro desempate distinto.
   static DiagnosticoGenerado diagnostico({
     required Random random,
     required List<_ResumenNormalizado> jugadores,
+    _ResumenNormalizado? protagonista,
   }) {
-    final e = protagonistaPorPuntuacion(jugadores);
+    final e =
+        protagonista ?? protagonistaPorPuntuacion(jugadores, random: random);
     final id = _elegirPersonaje(random, e);
     final arquetipo = DiagnosisCatalog.getById(id);
     final usadas = <String>{};
@@ -1231,8 +1463,6 @@ class _BancoLocal {
     );
   }
 
-  /// 1–2 líneas que se burlan de lo poco memorable que fue el jugador. Evita
-  /// repetir plantilla dentro de la misma mesa mientras haya opciones.
   static String comentarioSecundario(
     Random random,
     _ResumenNormalizado r,
@@ -1241,19 +1471,17 @@ class _BancoLocal {
     final a = r.alias;
     final candidatas = <String>[
       if (r.debatesJugados == 0 && r.senalamientos == 0)
-        '$a pasó la partida en modo avión: ni subió al estrado ni la mesa se acordó de señalarlo.',
+        '$a transitó la partida en neutralidad calculada: ni subió al estrado ni dio motivos para que la mesa lo señalara.',
       if (r.debatesJugados > 0 && r.victorias == 0)
-        '$a debatió ${r.debatesJugados} ${r.debatesJugados == 1 ? 'vez' : 'veces'} y no convenció ni a su reflejo. Ni para arquetipo alcanzó.',
+        '$a debatió ${r.debatesJugados} ${r.debatesJugados == 1 ? 'vez' : 'veces'} sin lograr persuadir al jurado. Su postura careció de filo.',
       if (r.victorias > 0)
-        '$a ganó ${r.victorias} ${r.victorias == 1 ? 'debate' : 'debates'} sin que nadie lo notara. Lo eficiente no vende cartas.',
+        '$a ganó ${r.victorias} ${r.victorias == 1 ? 'debate' : 'debates'} con discreción quirúrgica, pero sin suficiente impacto para reclamar carta.',
       if (r.senalamientos > 0)
-        'La mesa señaló a $a, pero ni así logró ser memorable. Otra partida y quizá te ganes un personaje.',
-      'Expediente archivado por falta de pruebas: $a fue demasiado normal para esta mesa. Revancha obligatoria.',
-      '$a jugó con el perfil de un mueble elegante: presente, correcto e invisible. La próxima, ensúciate.',
-      'El Game Master buscó algo que decir sobre $a y se quedó dormido. Vuelve a jugar y dale material.',
+        'Aunque la mesa señaló a $a, su paso fue demasiado tibio para consolidar un arquetipo propio.',
+      'Expediente sin anomalías: $a mantuvo una prudencia tan medida que evitó cualquier diagnóstico.',
+      '$a apostó por el bajo perfil: observó el desgaste ajeno sin comprometer su propia reputación.',
+      'La postura de $a fue tan diplomática que neutralizó cualquier fricción antes de volverse memorable.',
     ];
-    // Orden aleatorio; se toma la primera plantilla que nadie de la mesa haya
-    // recibido (se compara sin el alias).
     candidatas.shuffle(random);
     final elegida = candidatas.firstWhere(
       (t) => !usadas.contains(t.replaceAll(a, '\u0000')),
@@ -1263,8 +1491,6 @@ class _BancoLocal {
     return elegida;
   }
 
-  /// Se sortea entre los 3 perfiles que mejor encajan con su partida, para que
-  /// el mismo estilo de juego no produzca siempre la misma carta.
   static String _elegirPersonaje(Random random, _ResumenNormalizado e) {
     final preferidos = <String>[];
     final v = e.victorias;
@@ -1324,32 +1550,33 @@ class _BancoLocal {
 
   static String _remate(_ResumenNormalizado e) {
     final debates = e.debatesJugados == 0
-        ? 'Nunca subiste al estrado'
+        ? 'No subiste al estrado'
         : 'Ganaste ${e.victorias} de ${e.debatesJugados} '
               '${e.debatesJugados == 1 ? 'debate' : 'debates'}';
     final senal = e.senalamientos == 0
-        ? 'la mesa jamás te señaló'
-        : 'la mesa te señaló en ${e.senalamientos} '
+        ? 'la mesa evitó señalarte'
+        : 'fuiste señalado en ${e.senalamientos} '
               '${e.senalamientos == 1 ? 'ronda' : 'rondas'}';
     return '$debates y $senal.';
   }
 
   static const Map<String, String> _frases = {
-    'abogado_diablo': '"Si es indefendible, es mío."',
-    'policia_moral': '"Las reglas son sagradas. Salvo las mías."',
-    'calculadora_humana': '"Te traicioné, pero por el bien de todos."',
-    'martillo_sin_piedad': '"Tu argumento lloraba. Yo no."',
-    'pesimista_profesional': '"Ya sabía que me iban a señalar."',
-    'amante_liquido': '"Mi postura dura lo que dura la ronda."',
-    'vigilante_panoptico': '"No hablé. Pero lo vi todo."',
-    'sindicalista_caos': '"Si pierdo yo, perdió el sistema."',
-    'rebelde_absurdo': '"Todo es ridículo. Por eso lo defiendo."',
-    'detective_excusas': '"Tu coartada tiene agujeros."',
-    'operador_tranvias': '"Cinco o uno. Ya jalé la palanca."',
-    'tribalista_incondicional': '"Primero mis amigos, después la lógica."',
-    'nino_estrellitas': '"Lo importante es que nadie se enoje."',
-    'arquitecto_coartadas': '"No fui yo, fueron las circunstancias."',
-    'principe_sombras': '"Yo solo hice una pregunta inocente."',
-    'cinico_barril': '"Me reí de todos y aun así me votaron."',
+    'abogado_diablo': '"Si es indefendible, encuentro la grieta legal."',
+    'policia_moral': '"La ley es universal, excepto para mí."',
+    'calculadora_humana': '"Tu pérdida fue necesaria para el balance."',
+    'martillo_sin_piedad': '"La compasión solo estorba cuando hay razón."',
+    'pesimista_profesional': '"No esperaba menos de la miseria humana."',
+    'amante_liquido': '"No debo permanencia a nadie ni nada."',
+    'vigilante_panoptico': '"No necesito hablar; observo quién se expone."',
+    'sindicalista_caos': '"Si pierdo, el sistema entero está viciado."',
+    'rebelde_absurdo': '"Nada tiene sentido; por eso no cedo."',
+    'detective_excusas': '"Tu coartada suena limpia, pero huele mal."',
+    'operador_tranvias': '"Cinco contra uno: ya jalé la palanca."',
+    'tribalista_incondicional': '"Primero los míos; la verdad va después."',
+    'nino_estrellitas': '"Neutralidad absoluta para salir limpio de todo."',
+    'arquitecto_coartadas':
+        '"No fui yo; fueron las circunstancias inevitables."',
+    'principe_sombras': '"Yo solo sembré la duda en silencio."',
+    'cinico_barril': '"Desprecio el teatro, pero gané la función."',
   };
 }

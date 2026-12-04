@@ -1,27 +1,30 @@
 # 02. Esquema de Datos en Firebase y Máquina de Estados (FSM) — Absurd APP
 
-**Versión:** 1.1  
-**Base de Datos:** Firebase Realtime Database (NoSQL JSON Tree)  
-**Sincronización:** `StreamBuilder` reactivo por sala (`/salas/{pin}`)
+**Versión:** 2.2  
+**Base de Datos:** Firebase Realtime Database (proyecto `absurd-app-c1357`)  
+**Sincronización:** escucha reactiva de `/salas/{pin}` con autoridad del anfitrión
 
 ---
 
 ## 1. Arquitectura de Datos en Tiempo Real
 
-**Absurd APP** prescinde de un servidor backend tradicional. La coordinación entre dispositivos Android/iOS se resuelve mediante **Firebase Realtime Database**, utilizando una arquitectura orientada a eventos donde cada sala opera como un árbol JSON aislado identificado por un PIN numérico de 4 dígitos.
+**Absurd APP** prescinde de un servidor backend. Cada sala es un árbol JSON aislado en `/salas/{pin}`, identificado por un PIN numérico de 4 dígitos (`1000`–`9999`). La sala admite **de 3 a 11 jugadores** (`FirebaseRoomService.minJugadores = 3`, `maxJugadores = 11`; los mismos valores que `PartidaController`, lo verifica una prueba). Con 3 a 6 jugadores *Debate Absurdo* se juega **1 vs. 1**; con 7 a 11, **2 vs. 2** (§3.3).
 
-### 1.1. Principios de Diseño NoSQL Aplicados
+### 1.1. Principios de diseño
 
-- **Acceso directo en tiempo $O(1)$:** El nodo raíz `/salas` utiliza el PIN de 4 dígitos como llave primaria. Al unirse un invitado, la app consulta directamente `/salas/{pin}` sin ejecutar búsquedas ni filtros costosos.
-- **Plan de sesión + dilema por ronda:** Cuando el anfitrión presiona _Comenzar_, la app planifica las 5 rondas de forma determinista (modo, roles, turnos y categoría; ver 3.3) y pide al LLM solo el dilema de la ronda 1 (Prompt 1, `docs/03`). El dilema de cada ronda siguiente se precarga en segundo plano mientras se muestra `resultados`, enviando el historial de dilemas ya jugados para no repetir temas; así el salto de ronda normalmente no espera a la API. Si la respuesta aún no llegó, todos ven una pantalla de carga breve.
-- **Sincronización de reloj por Marca de Tiempo (Timestamp):** Para evitar saturar Firebase escribiendo cada segundo, el anfitrión registra únicamente la hora exacta de inicio (`tiempo_inicio_fase` en milisegundos Unix). Cada teléfono calcula su cuenta regresiva localmente:
-  $$\text{Segundos Restantes} = \text{tiempo\_debate\_seg} - \left\lfloor \frac{\text{Timestamp Actual} - \text{tiempo\_inicio\_fase}}{1000} \right\rfloor$$
-- **Avatares desacoplados del diagnóstico:** `jugadores/{uid}/avatar_color_index` guarda el índice (0..7) del color de `PlayerAvatarColors` que dibuja `PlayerAvatarIcon` (vectorial, sin imagen). Al entrar, cada jugador recibe el primer índice libre, así que es único por sala. No tiene relación con `diagnosticos/{uid}/personaje_id`, que es el único que apunta a `assets/images/personajes/`.
-- **Aislamiento de escritura en votación ciega:** Cada jugador escribe su voto exclusivamente dentro de `/rondas/{ronda}/votos/{su_propio_uid}`, evitando condiciones de carrera (_race conditions_) cuando todos confirman al mismo instante.
+- **Acceso directo por PIN:** `/salas/{pin}` usa el PIN como clave. Al unirse, el invitado lee directamente ese nodo, sin búsquedas. Las reglas no permiten leer `/salas` completo.
+- **PIN sin colisiones:** el anfitrión reclama el PIN con una transacción sobre `/salas/{pin}` que solo escribe si el nodo no existe; si está ocupado, sortea otro (hasta 25 intentos).
+- **Autoridad del anfitrión:** solo el teléfono anfitrión (`playerId == config/host_id`) avanza la FSM, llama al LLM (`LlmGameMasterService`) y publica `estado`, el contenido de `rondas` y `diagnostico_final`. Los invitados nunca llaman a Groq: leen todo de Firebase.
+- **Escritura granular:** cada jugador escribe solo sus propias hojas: `jugadores/{playerId}`, `rondas/{n}/votos/{playerId}` y `rondas/{n}/listos/{playerId}`. Así no hay condiciones de carrera cuando todos votan a la vez. El anfitrión publica con actualizaciones multi-ruta que nunca tocan votos ni *Listo* ajenos.
+- **Reloj por marca de tiempo:** el anfitrión escribe solo `tiempo_inicio_fase` (ms Unix, con su reloj corregido por `/.info/serverTimeOffset`). Cada teléfono calcula, con su propio reloj corregido:
+  $$\text{Segundos Restantes} = \text{duración} - \left\lfloor \frac{\text{ahora} - \text{tiempo\_inicio\_fase}}{1000} \right\rfloor$$
+- **Presencia por `onDisconnect`:** al crear la sala, el anfitrión programa `onDisconnect().remove()` sobre `/salas/{pin}`; cada invitado lo programa sobre su `/jugadores/{playerId}`. Salir con confirmación (`PopScope`) hace la misma limpieza de forma explícita.
+- **Identidad de sesión:** `playerId` es un identificador aleatorio (`p_` + 20 caracteres) generado al abrir la app (`FirebaseRoomService.playerId`).
+- **Contenido por ronda:** al pulsar *Comenzar*, el anfitrión planifica las 5 rondas de forma determinista (modo, roles, turnos y categoría; ver 3.3) y pide al LLM el dilema de la ronda 1. El dilema de cada ronda siguiente se precarga mientras se muestra `resultados_ronda`; el veredicto de Señalados se genera durante los 13 s del careo.
 
 ---
 
-## 2. Esquema JSON Completo (`/salas/{pin}`)
+## 2. Esquema JSON (`/salas/{pin}`)
 
 ```json
 {
@@ -29,166 +32,199 @@
     "4827": {
       "config": {
         "nombre_sala": "Noche de Viernes",
-        "host_id": "uid_lucia_01",
+        "host_id": "p_Lucia3kQ9...",
         "creada_en": 1795577040000,
         "categorias": ["Mal Menor", "Tribunal Digital"],
         "modos_activos": ["debate_absurdo", "senalados"],
         "tiempo_debate_seg": 120
       },
       "estado": {
-        "fase_actual": "debate",
-        "ronda_actual": 2,
+        "fase_actual": "ronda_activa",
+        "debate_iniciado": true,
+        "ronda_actual": 3,
         "modo_ronda_actual": "debate_absurdo",
-        "tiempo_inicio_fase": 1795577180000
+        "tiempo_inicio_fase": 1795577180000,
+        "cargando_ia": null
       },
       "jugadores": {
-        "uid_lucia_01": {
+        "p_Lucia3kQ9...": {
           "alias": "Lucía",
           "es_host": true,
           "avatar_color_index": 0,
-          "conectado": true,
-          "listo_ronda": true,
+          "unido_en": 1795577040000,
           "victorias": 1,
-          "senalamientos": 0
+          "senalamientos": 0,
+          "puntaje": 1
         },
-        "uid_mateo_02": {
+        "p_Mateo8xZ2...": {
           "alias": "Mateo",
           "es_host": false,
           "avatar_color_index": 1,
-          "conectado": true,
-          "listo_ronda": true,
+          "unido_en": 1795577061000,
           "victorias": 0,
-          "senalamientos": 1
+          "senalamientos": 1,
+          "puntaje": 1
         },
-        "uid_sofi_03": {
+        "p_Sofi5mW1...": {
           "alias": "Sofi",
           "es_host": false,
           "avatar_color_index": 2,
-          "conectado": true,
-          "listo_ronda": true,
+          "unido_en": 1795577072000,
           "victorias": 0,
-          "senalamientos": 0
+          "senalamientos": 0,
+          "puntaje": 0
         }
       },
       "rondas": {
         "1": {
-          "modo": "senalados",
-          "categoria": "Tribunal Digital",
-          "dilema": "¿Quién de este grupo vendería los datos privados de sus amigos por un descuento del 15% en una app de comida?",
-          "postura_a": null,
-          "postura_b": null,
-          "primer_orador_id": null,
-          "primer_comentador_id": "uid_sofi_03",
+          "modo": "debate_absurdo",
+          "categoria": "Mal Menor",
+          "dilema": "Delatas a tu compañero que roba material de la oficina para que no despidan a todo el equipo.",
+          "postura_a": "Era él o todos: entregar a uno para salvar diez sueldos es simple aritmética.",
+          "postura_b": "Vendiste a un compañero para salvarte tú. Eso no es sacrificio, es traición con excusa.",
+          "primer_orador_id": "p_Lucia3kQ9...",
+          "primer_comentador_id": null,
+          "defensor_ids": ["p_Lucia3kQ9..."],
+          "detractor_ids": ["p_Sofi5mW1..."],
+          "defensor_id": "p_Lucia3kQ9...",
+          "detractor_id": "p_Sofi5mW1...",
           "roles": {
-            "uid_lucia_01": "participante",
-            "uid_mateo_02": "participante",
-            "uid_sofi_03": "participante"
+            "p_Lucia3kQ9...": "defensor",
+            "p_Sofi5mW1...": "detractor",
+            "p_Mateo8xZ2...": "publico"
           },
-          "votos": {
-            "uid_lucia_01": "uid_mateo_02",
-            "uid_mateo_02": "uid_sofi_03",
-            "uid_sofi_03": "uid_mateo_02"
-          },
-          "listos": {
-            "uid_lucia_01": true,
-            "uid_sofi_03": true
-          },
+          "dilema_listo": true,
+          "meta_llm": { "operacion": "generarRonda", "fuente": "groq", "modelo": "openai/gpt-oss-120b", "latencia_ms": 680, "exito_remoto": true },
+          "votos": { "p_Mateo8xZ2...": "p_Lucia3kQ9..." },
           "resultado": {
-            "ganador_id": "uid_mateo_02",
-            "conteo": {
-              "uid_lucia_01": 0,
-              "uid_mateo_02": 2,
-              "uid_sofi_03": 1
-            },
-            "veredicto_ia": "Mateo fue entregado al algoritmo sin piedad. Su historial de aceptar términos y condiciones sin leer lo condenó."
+            "ganador_id": "p_Lucia3kQ9...",
+            "conteo": { "p_Lucia3kQ9...": 1, "p_Sofi5mW1...": 0 },
+            "veredicto_ia": "Lucía convenció a la mesa de algo indefendible.",
+            "meta_llm": { "operacion": "generarVeredictoRonda", "fuente": "bancoLocal", "modelo": "", "latencia_ms": 10412, "exito_remoto": false }
           }
         },
         "2": {
-          "modo": "debate_absurdo",
-          "categoria": "Coartadas Perfectas",
-          "dilema": "Mentirle a tu mejor amigo sobre su terrible corte de cabello antes de una cita importante.",
-          "postura_a": "La mentira piadosa es un deber moral: destruir su autoestima cinco minutos antes de su cita es crueldad innecesaria.",
-          "postura_b": "La verdad radical es obligatoria: dejar que salga en ridículo te convierte en cómplice de su humillación pública.",
-          "primer_orador_id": "uid_lucia_01",
-          "primer_comentador_id": null,
+          "modo": "senalados",
+          "categoria": "Tribunal Digital",
+          "dilema": "¿Quién de esta mesa ya tiene guardadas capturas de este grupo \"por si acaso\"?",
+          "primer_comentador_id": "p_Sofi5mW1...",
           "roles": {
-            "uid_lucia_01": "defensor",
-            "uid_mateo_02": "detractor",
-            "uid_sofi_03": "publico"
+            "p_Lucia3kQ9...": "participante",
+            "p_Mateo8xZ2...": "participante",
+            "p_Sofi5mW1...": "participante"
           },
-          "votos": {},
-          "resultado": null
+          "dilema_listo": true,
+          "votos": {
+            "p_Lucia3kQ9...": "p_Mateo8xZ2...",
+            "p_Mateo8xZ2...": "p_Sofi5mW1...",
+            "p_Sofi5mW1...": "p_Mateo8xZ2..."
+          },
+          "listos": { "p_Lucia3kQ9...": true, "p_Sofi5mW1...": true },
+          "resultado": {
+            "ganador_id": "p_Mateo8xZ2...",
+            "conteo": { "p_Lucia3kQ9...": 0, "p_Mateo8xZ2...": 2, "p_Sofi5mW1...": 1 },
+            "veredicto_ia": "Con 2 votos, la mesa ya tenía la respuesta antes de leer la pregunta: Mateo."
+          }
         }
       },
-      "diagnosticos": {
-        "protagonista_id": "uid_lucia_01",
-        "uid_lucia_01": {
-          "numero_carta": "042",
-          "rareza": "RARO",
+      "diagnostico_final": {
+        "protagonista_id": "p_Lucia3kQ9...",
+        "rondas_jugadas": 5,
+        "protagonista": {
+          "player_id": "p_Lucia3kQ9...",
+          "alias": "Lucía",
           "personaje_id": "abogado_diablo",
-          "titulo": "EL ABOGADO DEL DIABLO",
-          "filosofo": "SARTRE",
-          "analisis": "Sartre diría que estás condenado a ser libre y usaste esa libertad para defender lo indefendible. Kant ya presentó una queja formal contra tu flexibilidad moral.",
-          "frase": "Si es indefendible, es mío."
+          "numero_carta": "042",
+          "rareza": "ÉPICO",
+          "analisis": "Sartre diría que estás condenado a ser libre y usaste esa libertad para defender lo indefendible.",
+          "frase": "\"Si es indefendible, es mío.\"",
+          "metricas": { "debates_ganados": 2, "debates_jugados": 2, "senalamientos": 1, "coherencia": 50 }
         },
-        "uid_mateo_02": {
-          "veredicto_secundario": "Mateo jugó con el perfil de un mueble elegante: presente, correcto e invisible. La próxima, ensúciate."
-        },
-        "uid_sofi_03": {
-          "veredicto_secundario": "Sofi ganó 1 debate sin que nadie lo notara. Lo eficiente no vende cartas."
-        }
+        "secundarios": [
+          { "player_id": "p_Mateo8xZ2...", "alias": "Mateo", "avatar_color_index": 1, "comentario": "Mateo jugó con el perfil de un mueble elegante." },
+          { "player_id": "p_Sofi5mW1...", "alias": "Sofi", "avatar_color_index": 2, "comentario": "Sofi ganó 1 debate sin que nadie lo notara." }
+        ],
+        "meta_llm": { "operacion": "generarDiagnosticoFinal", "fuente": "groq", "modelo": "openai/gpt-oss-20b", "latencia_ms": 2310, "exito_remoto": true }
       }
     }
   }
 }
 ```
 
+| Nodo | Quién escribe | Cuándo |
+| :--- | :------------ | :----- |
+| `config` | Anfitrión | Al crear la sala (transacción) |
+| `estado` | Anfitrión | En cada transición de la FSM |
+| `jugadores/{playerId}` | Cada jugador, el suyo | Al crear o unirse; se elimina al salir o desconectarse |
+| `jugadores/{playerId}/victorias`, `senalamientos`, `puntaje` | Anfitrión | Al resolver cada ronda (`puntaje = victorias + senalamientos`) |
+| `rondas/{n}` (salvo `votos` y `listos`) | Anfitrión | Plan al iniciar; dilema, `resultado` y veredicto al llegar |
+| `rondas/{n}/defensor_ids`, `detractor_ids` (solo debate) | Anfitrión | Plan al iniciar: integrantes de cada bando (1 en 1 vs. 1, 2 en 2 vs. 2), en orden de plan. `defensor_id` / `detractor_id` repiten el primero de cada lista por compatibilidad; en Señalados valen `null`. Si una ronda llega sin listas, se derivan de `roles`. |
+| `rondas/{n}/meta_llm`, `rondas/{n}/resultado/meta_llm`, `diagnostico_final/meta_llm` | Anfitrión | Junto al dilema, el veredicto y el diagnóstico: auditoría del Game Master (`MetaLlm`: `operacion`, `fuente`, `modelo`, `latencia_ms`, `exito_remoto`; ver `docs/03` §5.2) |
+| `rondas/{n}/votos/{playerId}` | Cada jugador, el suyo | Una sola vez, en `votacion` |
+| `rondas/{n}/listos/{playerId}` | Cada jugador, el suyo | Una sola vez, en `careo` |
+| `diagnostico_final` | Anfitrión | Antes de pasar a `diagnostico_final` |
+
+Firebase devuelve como lista los nodos con claves numéricas consecutivas (`rondas/1..5`, `secundarios`); `FirebaseRoomService.hijos()` los normaliza a mapa.
+
 ---
 
 ## 3. Máquina de Estados Finitos (FSM) de la Partida
 
-El nodo `/salas/{pin}/estado` es la **única fuente de verdad de la navegación**. `RoomStateRouter` (`lib/features/game_router/room_state_router.dart`) escucha este nodo y monta la pantalla que corresponde a `fase_actual`; ninguna pantalla de juego ejecuta `Navigator.push`. **Solo el dispositivo anfitrión escribe en `/estado`**; los invitados únicamente escriben su voto.
+`/salas/{pin}/estado` es la **única fuente de verdad de la navegación**. `RoomStateRouter` (`lib/features/game_router/room_state_router.dart`) escucha `PartidaController.cambios` con un `StreamBuilder`: en Firebase, el controlador emite tras aplicar cada instantánea de `/salas/{pin}`, así que todos los dispositivos cambian de pantalla a la vez. Ninguna pantalla de juego ejecuta `Navigator.push`. **Solo el anfitrión escribe en `/estado`.**
 
 ### 3.1. Valores de `fase_actual`
 
-La pantalla depende del par **(`modo_ronda_actual`, `fase_actual`)**. Cada modo tiene su propia secuencia de fases y ambos comparten `resultados` y `diagnostico`. La primera fase de una ronda depende de su modo: `roles` en `debate_absurdo` y `votacion` en `senalados`.
+La pantalla depende del par **(`modo_ronda_actual`, `fase_actual`)**. La primera fase de una ronda es `ronda_activa` en `debate_absurdo` y `votacion` en `senalados`. `ronda_activa` agrupa los dos momentos del debate y los distingue `debate_iniciado` (`false`: revelado de roles; `true`: reloj del debate).
+
+| `fase_actual` (Firebase) | `debate_iniciado` | Fase del motor (`FaseJuego`) | Pantalla |
+| :----------------------- | :---------------- | :--------------------------- | :------- |
+| `lobby` | `false` | `lobby` | `HostWaitingRoomScreen` / `PlayerWaitingRoomScreen` |
+| `ronda_activa` | `false` | `roles` | `DebateRoleScreen` |
+| `ronda_activa` | `true` | `debate` | `DebateTimerScreen` |
+| `votacion` | `false` | `votacion` | `DebateDecisionScreen` / `SenaladosVotingScreen` |
+| `careo` | `false` | `discusion` (`'careo'`) | `SenaladosDiscussionScreen` |
+| `resultados_ronda` | `false` | `resultados` (`'resultados_ronda'`) | `RoundResultsScreen` |
+| `diagnostico_final` | `false` | `diagnostico` (`'diagnostico_final'`) | `FinalDiagnosisScreen` |
+
+Si `estado/cargando_ia` tiene texto (el anfitrión espera al LLM: *"EL GAME MASTER PREPARA LA RONDA N..."*, *"EL JURADO DELIBERA..."*, *"EL GAME MASTER REDACTA LOS EXPEDIENTES..."*), todos los dispositivos muestran `CargaGameMasterScreen` en lugar de la fase.
 
 #### Modo `debate_absurdo`
 
-| `fase_actual` | Pantalla montada | Quién la abandona | Transición |
-| :------------ | :--------------- | :---------------- | :--------- |
-| `lobby` | `HostWaitingRoomScreen` / `PlayerWaitingRoomScreen` | Anfitrión: *Comenzar Partida* | Plan de 5 rondas a `/rondas` + dilema de la ronda 1 (Prompt 1) → primera fase de la ronda 1, `ronda_actual = 1` |
-| `roles` | `DebateRoleScreen` | Anfitrión: *Iniciar debate* | → `debate` y escribe `tiempo_inicio_fase = now` |
-| `debate` | `DebateTimerScreen` | Anfitrión: al agotarse `tiempo_debate_seg` (+1.5 s de gracia) o *Cerrar debate y votar* | → `votacion` |
-| `votacion` | `DebateDecisionScreen` | Automática: cuando `count(votos) == count(roles == "publico")` | Calcula `resultado`, suma `victorias` del ganador, pide el veredicto (Prompt 2) → `resultados` |
-| `resultados` | `RoundResultsScreen` | Anfitrión: *Siguiente ronda* / *Ver diagnóstico final* / *Terminar partida* (rondas 3 y 4) | Ronda < 5 → primera fase de la ronda `ronda_actual + 1`; ronda 5 o terminar → `diagnostico` |
-| `diagnostico` | `FinalDiagnosisScreen` | Cualquier jugador sale al inicio (con confirmación) | Limpieza de la sala |
+| Fase | Quién la abandona | Transición |
+| :--- | :---------------- | :--------- |
+| `lobby` | Anfitrión: *Comenzar Partida* (con 3 a 11 jugadores en sala) | Plan de 5 rondas a `/rondas` + dilema de la ronda 1 → `ronda_activa`, `ronda_actual = 1` |
+| `ronda_activa` (roles) | Anfitrión: *Iniciar debate* (sin cuenta regresiva: solo al pulsarlo) | → `debate_iniciado = true`, `tiempo_inicio_fase = ahora` |
+| `ronda_activa` (debate) | Anfitrión: al agotarse `tiempo_debate_seg` (+1.5 s de gracia) o *Cerrar debate y votar* | → `votacion` |
+| `votacion` | Automática: el anfitrión detecta que votó todo el público presente | Calcula `resultado`, suma `victorias`, pide el veredicto → `resultados_ronda` |
+| `resultados_ronda` | Anfitrión: *Siguiente ronda* / *Ver diagnóstico final* / *Terminar partida* (rondas 3 y 4) | Ronda < 5 → primera fase de la ronda siguiente; ronda 5 o terminar → genera y publica el diagnóstico → `diagnostico_final` |
+| `diagnostico_final` | Cualquier jugador sale al inicio (con confirmación) | El anfitrión elimina la sala; un invitado elimina su nodo |
 
 #### Modo `senalados`
 
-| `fase_actual` | Pantalla montada | Quién la abandona | Transición |
-| :------------ | :--------------- | :---------------- | :--------- |
-| `votacion` | `SenaladosVotingScreen` | Automática: cuando `count(votos) == count(jugadores)` | Calcula `resultado`, suma `senalamientos`, pide el veredicto (Prompt 2) → `discusion` y escribe `tiempo_inicio_fase = now` |
-| `discusion` | `SenaladosDiscussionScreen` (careo sin spoiler) | Automática: cuando `count(listos) == count(jugadores)` (consenso *Listo para revelar*) **o** al agotarse el careo de **13 s** (+0.5 s de gracia) | → `resultados` (recién ahí se muestra al más señalado) |
-| `resultados` | `RoundResultsScreen` | Igual que en debate | Igual que en debate |
-
-Cada escritura de fase también actualiza `tiempo_inicio_fase` (Unix ms), de modo que cualquier pantalla puede derivar su tiempo transcurrido sin escrituras periódicas.
+| Fase | Quién la abandona | Transición |
+| :--- | :---------------- | :--------- |
+| `votacion` | Automática: votaron todos los jugadores presentes | Calcula `resultado`, suma `senalamientos`, pide el veredicto en segundo plano → `careo`, `tiempo_inicio_fase = ahora` |
+| `careo` | Automática: todos los presentes pulsaron *Listo para revelar* **o** se agotaron los **13 s** (+0.5 s de gracia) | → `resultados_ronda` (si el veredicto aún no llegó, primero `cargando_ia`) |
+| `resultados_ronda` | Igual que en debate | Igual que en debate |
 
 ```text
-                ┌─ debate_absurdo: roles ──Iniciar──▶ debate ──00:00/Cerrar──▶ votacion ──público votó──┐
-lobby ─Comenzar─┤                                                                                      ├─▶ resultados
-                └─ senalados:      votacion ──todos votaron──▶ discusion ──13 s / todos Listo─────────┘       │
-                        ▲                                                                                      │
-                        └──────────── Siguiente ronda (ronda_actual < 5): primera fase según su modo ──────────┘
-                                                                                                               │
-                                             Ver diagnóstico (ronda 5) / Terminar partida (rondas 3 y 4) ──────▶ diagnostico
+                ┌─ debate_absurdo: ronda_activa(roles) ─Iniciar─▶ ronda_activa(debate) ─00:00/Cerrar─▶ votacion ─público votó─┐
+lobby ─Comenzar─┤                                                                                                            ├─▶ resultados_ronda
+                └─ senalados:      votacion ─todos votaron─▶ careo ─13 s / todos Listo──────────────────────────────────────┘        │
+                        ▲                                                                                                             │
+                        └──────────────────── Siguiente ronda (ronda_actual < 5): primera fase según su modo ─────────────────────────┘
+                                                                                                                                      │
+                                                  Ver diagnóstico (ronda 5) / Terminar partida (rondas 3 y 4) ──────▶ diagnostico_final
 ```
+
+Si un jugador sale a mitad de partida, el anfitrión deja de esperarlo: las votaciones y el consenso se cierran con los jugadores presentes. Si el que sale es el anfitrión (o pierde la conexión), `onDisconnect` elimina la sala y los invitados ven el aviso *"La sala se cerró"* y vuelven a `HomeScreen`.
 
 ### 3.2. Resolución de una ronda de `debate_absurdo`
 
-- `resultado.conteo` = votos recibidos por `defensor` y `detractor`.
-- `resultado.ganador_id` = el de mayor conteo; **`null` en empate** (no se suma ninguna victoria).
-- `jugadores/{ganador_id}/victorias += 1`.
+- **El voto es por bando:** cada miembro del público escribe `/votos/{uid_propio}` con el uid del **representante** del bando elegido (`defensor_id` o `detractor_id`, el primero de cada lista). En 2 vs. 2, votar por el segundo integrante se guarda igualmente como voto al representante.
+- `resultado.conteo` = votos recibidos por cada bando, con clave `defensor_id` / `detractor_id`.
+- `resultado.ganador_id` = el representante del bando con mayor conteo; **`null` en empate** (no se suma ninguna victoria).
+- **Puntuación por dupla:** `victorias += 1` para **todos** los integrantes del bando ganador (1 en 1 vs. 1, 2 en 2 vs. 2), y todos los integrantes de ambos bandos suman un debate jugado en el diagnóstico.
 - `resultado.veredicto_ia` = respuesta del Prompt 2 (`docs/03`).
 
 ### 3.2.b. Resolución de una ronda de `senalados`
@@ -197,8 +233,8 @@ lobby ─Comenzar─┤                                                         
 - `resultado.conteo` = votos recibidos por **cada** jugador (0 incluidos).
 - Más señalados = jugadores con el conteo máximo. `resultado.ganador_id` = el más señalado si es único; **`null` en empate**.
 - `jugadores/{uid}/senalamientos += 1` para **cada** más señalado (en un empate suman todos). Es decir, `senalamientos` cuenta las rondas en que el jugador fue el más señalado, no los votos totales recibidos.
-- `resultado.veredicto_ia` = Prompt 2 con `modo: "senalados"`. Se calcula al cerrar la votación, antes de la discusión, para que ya esté listo en `resultados`.
-- **Careo sin spoiler (`discusion`):** el `resultado` ya existe pero la UI no lo muestra. El reloj dura `13 s` (constante de cliente, no `tiempo_debate_seg`): `13 − ⌊(ahora − tiempo_inicio_fase)/1000⌋`. Cada jugador escribe solo `/rondas/{n}/listos/{uid_propio} = true` al pulsar *Listo para revelar* (mismo aislamiento que los votos). El anfitrión pasa a `resultados` cuando `listos` tiene a toda la mesa o cuando el reloj llega a 0.
+- `resultado.veredicto_ia` = Prompt 2 con `modo: "senalados"`. Se calcula al cerrar la votación, antes del careo, para que ya esté listo en `resultados_ronda`.
+- **Careo sin spoiler (`careo`):** el `resultado` ya existe pero la UI no lo muestra. El reloj dura `13 s` (constante de cliente, no `tiempo_debate_seg`): `13 − ⌊(ahora − tiempo_inicio_fase)/1000⌋`. Cada jugador escribe solo `/rondas/{n}/listos/{uid_propio} = true` al pulsar *Listo para revelar* (mismo aislamiento que los votos). El anfitrión pasa a `resultados_ronda` cuando `listos` tiene a toda la mesa o cuando el reloj llega a 0.
 
 ### 3.3. Plan de modos y rotación de roles (fallback local)
 
@@ -206,36 +242,67 @@ Modo, roles y turnos de las 5 rondas no los decide el LLM: se generan de forma d
 
 **Plan de modos:** con un solo modo activo, las 5 rondas usan ese modo. Con ambos activos se alterna empezando por debate: `D, S, D, S, D` (3 de debate + 2 de Señalados, como pide el Prompt 1).
 
-**Debate** (`k` = índice de la ronda de debate, 1..3; no el número de ronda):
-- `defensor(k) = jugadores[(k − 1) mod n]`
-- `detractor(k) = jugadores[(k − 2 + n) mod n]` (el defensor del debate anterior)
-- `primer_orador_id` = defensor si `k` es impar y detractor si es par.
-- Así el anfitrión vive los tres roles en sus tres primeros debates.
+**Debate** (`k` = índice de la ronda de debate, 1..5; no el número de ronda). El tamaño de los bandos lo fija `PartidaController.debatientesPorBando(n)`:
+
+- **1 vs. 1 (3 a 6 jugadores):**
+  - `defensor_ids(k) = [jugadores[(k − 1) mod n]]`
+  - `detractor_ids(k) = [jugadores[(k − 2 + n) mod n]]` (el defensor del debate anterior)
+  - Así el anfitrión vive los tres roles en sus tres primeros debates.
+- **2 vs. 2 (7 a 11 jugadores, `minJugadoresDosVsDos = 7`):** bloques consecutivos de 4 jugadores que avanzan 4 lugares por ronda. Con `b = 4(k − 1)`:
+  - `defensor_ids(k) = [jugadores[b mod n], jugadores[(b + 1) mod n]]`
+  - `detractor_ids(k) = [jugadores[(b + 2) mod n], jugadores[(b + 3) mod n]]`
+  - Con 3 rondas de debate (modo mixto) hay 12 cupos, así que con hasta 11 jugadores todos debaten al menos una vez.
+- El resto de la mesa es `publico` y vota.
+- `primer_orador_id` = primer defensor si `k` es impar y primer detractor si es par.
 
 **Señalados** (`s` = índice de la ronda de Señalados):
 - Todos los roles son `participante`. `postura_a`, `postura_b` y `primer_orador_id` valen `null`.
 - `primer_comentador_id(s) = jugadores[(n − s mod n) mod n]`: recorre la mesa desde el último en entrar hacia atrás y no se repite mientras queden jugadores.
 
-### 3.4. Implementación Mock-First
+### 3.4. Implementación
 
-`MockPartidaController` (`lib/features/game_router/data/mock_partida_controller.dart`) replica esta FSM en memoria para ambos modos:
-- `faseActual`, `rondaActual`, `modoRondaActual` y `tiempoInicioFase` reflejan `/estado`.
-- `rondas` refleja `/rondas/{1..5}`.
-- `victorias` y `senalamientos` reflejan `/jugadores/{uid}`.
-- `MockRonda.listos` refleja `/rondas/{n}/listos`; `marcarListo()` escribe el del jugador local y `simularListosRestantes()` (solo mock) completa el resto de la mesa.
+| Pieza | Archivo | Rol |
+| :---- | :------ | :-- |
+| `PartidaController` | `lib/features/game_router/data/partida_controller.dart` | Motor común: FSM, plan de rondas, resolución de votos, Game Master. |
+| `MockPartidaController` | `lib/features/game_router/data/mock_partida_controller.dart` | Un solo dispositivo con bots (pruebas y modo sin conexión). |
+| `FirebasePartidaController` | `lib/features/game_router/data/firebase_partida_controller.dart` | Anfitrión: ejecuta el motor y publica cada cambio. Invitado: refleja la sala y escribe su voto / *Listo*. |
+| `LobbyController` / `MockLobbyController` / `FirebaseLobbyController` | `lib/features/lobby/data/` | Crear o unirse a la sala, lista de jugadores, inicio de partida y cierre de sala. |
+| `FirebaseRoomService` | `lib/services/firebase_room_service.dart` | Rutas de `/salas/{pin}`, validaciones de unión, `onDisconnect`, votos y publicación. |
+| `BackendSala` | `lib/services/firebase_room_service.dart` | Interfaz mínima sobre la base de datos: `BackendFirebase` en producción y una implementación en memoria en `test/support/`. |
 
-`RoomStateRouter` llama a `iniciarPartida()` (`lobby` → primera fase de la ronda 1). Los votos de los demás jugadores los simulan bots con un retardo aleatorio de 0.9 a 3.1 s; en Señalados los bots tampoco se votan a sí mismos.
+- `main.dart` inicializa Firebase (`DefaultFirebaseOptions.currentPlatform`) y usa `FirebaseLobbyController`. Si la plataforma no tiene configuración (p. ej. `flutter run -d linux`) o la inicialización falla, usa `MockLobbyController` (modo simulación).
+- `FirebaseRoomService` acepta `FirebaseDatabase? database` o `BackendSala? backend`: las pruebas usan un árbol en memoria y no necesitan conexión. `test/firebase_multijugador_test.dart` juega una partida completa con 3 dispositivos y verifica que cada invitado solo escriba sus hojas y nunca llame al LLM; también llena una sala hasta 11 (rechaza al jugador 12) y juega una ronda 2 vs. 2 con 7 dispositivos.
+- **Publicación del anfitrión:** en cada cambio (agrupado por microtarea) escribe, en este orden: sus propias hojas de voto / *Listo* (una vez por ronda), `estado` + contenido de `rondas` (multi-ruta) y el marcador de los presentes (multi-ruta aparte, para que un jugador que acaba de salir no bloquee la actualización del estado).
+- **Controles de simulación** (*Simular entrada de jugador*, *Simular listos restantes*): solo visibles cuando `esSimulacion` es `true` (modo local).
+- **Modo local:** `MockPartidaController` replica la FSM en memoria; los votos del resto los simulan bots con un retardo aleatorio de 0.9 a 3.1 s. En debate vota como público todo jugador que no esté en `defensor_ids` ni en `detractor_ids`, y su voto es por bando. *Simular entrada de jugador* llena la sala hasta 11.
+- **Game Master:** el dilema se pide al entrar en la ronda 1 y se precarga para la siguiente al mostrar `resultados_ronda`; el veredicto de debate se espera antes de `resultados_ronda`, y el de Señalados se genera durante el careo. Mientras se espera, `cargandoIa` es `true` (en Firebase, `estado/cargando_ia`). `terminarPartida()` invalida las respuestas en vuelo.
 
-El contenido lo genera `LlmGameMasterService` (`docs/03`):
-- **Dilema (Prompt 1):** al entrar en la ronda 1 y, para las siguientes, precargado al mostrar `resultados`. `MockRonda.dilemaListo` indica si `dilema`/`postura_a`/`postura_b` ya llegaron.
-- **Veredicto (Prompt 2):** en debate se pide al cerrar la votación y se pasa a `resultados` cuando llega. En Señalados se pide al cerrar la votación y se genera durante el careo de 13 s; `cerrarDiscusion()` solo espera si aún no llegó.
-- Mientras se espera, `cargandoIa` es `true` y `mensajeCarga` contiene el texto de la pantalla de carga. Sin API keys, el servicio responde de forma síncrona desde su banco local y no hay carga.
-- `terminarPartida()` invalida las respuestas en vuelo.
-
-Al entrar en `diagnostico`, el router crea **una sola vez** `MockDiagnosisController.desdePartida(partida)` (`lib/features/diagnosis/data/mock_diagnosis_controller.dart`), que lanza el Prompt 3 con `LlmGameMasterService.generarDiagnosticoFinal` (equivale a escuchar `/diagnosticos`; la pantalla de carga dura como mínimo 1.2 s):
+Diagnóstico final (`MockDiagnosisController`, `lib/features/diagnosis/data/mock_diagnosis_controller.dart`). En el modo local lo calcula el router con `desdePartida(partida)`; en Firebase lo calcula **solo el anfitrión** antes de pasar a `diagnostico_final`, lo publica con `aMapa()` en `/diagnostico_final` y todos los dispositivos lo leen con `MockDiagnosisController.publicado(...)`. Lanza el Prompt 3 con `LlmGameMasterService.generarDiagnosticoFinal` (la pantalla de carga dura como mínimo 1.2 s):
 - Solo cuenta las rondas con `resultado` (si el anfitrión terminó en la ronda 3, el diagnóstico usa 3 rondas).
 - Por jugador arma el `resumen_jugadores` del Prompt 3: `victorias`, `senalamientos`, debates jugados como Defensor/Detractor y sus votos emitidos.
-- **1 solo protagonista por partida:** el jugador con mayor `victorias + senalamientos` (desempate: más debates jugados; luego orden de entrada) recibe la carta con `personaje_id`. Lo elige el LLM dentro del catálogo cerrado; en el banco local se sortea entre los 3 arquetipos que mejor encajan con su perfil (invicto → `martillo_sin_piedad`; ganó y fue señalado → `cinico_barril`; señalado en ≥ 2 rondas → `arquitecto_coartadas`; debatió sin ganar → `rebelde_absurdo`; vota siempre con la mesa → `tribalista_incondicional`; etc.). Así no se gasta el catálogo de 16 en una sola partida.
+- **1 solo protagonista por partida:** el jugador con mayor `puntuacion` (`victorias + senalamientos`). Desempate: `puntuacion` → más `debatesJugados` → mayor `coherencia` (`null` cuenta como 0) → azar, para no favorecer al anfitrión. Lo decide Flutter en `LlmGameMasterService` antes de llamar al LLM; `MockDiagnosisController` aplica la misma regla solo si el servicio devolviera un `protagonista_id` ajeno a la sala. El protagonista recibe la carta con `personaje_id`, que elige el LLM dentro del catálogo cerrado; en el banco local se sortea entre los 3 arquetipos que mejor encajan con su perfil (invicto → `martillo_sin_piedad`; ganó y fue señalado → `cinico_barril`; señalado en ≥ 2 rondas → `arquitecto_coartadas`; debatió sin ganar → `rebelde_absurdo`; vota siempre con la mesa → `tribalista_incondicional`; etc.). Así no se gasta el catálogo de 16 en una sola partida. Los 16 arquetipos incluyen a Maquiavelo y Diógenes además de los 14 pensadores oficiales de las rondas (`docs/03` §1.3).
 - **El resto** recibe solo un `veredicto_secundario` (1–2 líneas satíricas, sin personaje), mostrado como `SIN ARQUETIPO • PERFIL BAJO`.
 - `rareza` (solo protagonista) sigue la regla del Prompt 3 (`LEGENDARIO` si invicto en ≥ 2 debates o señalado en todas las rondas de Señalados).
 - El **índice de coherencia moral** no lo genera el LLM: Flutter lo calcula como el % de votos del jugador que coincidieron con el más votado de cada ronda.
+
+
+---
+
+## 4. Reglas de Seguridad (`database.rules.json`)
+
+Las reglas están en `database.rules.json` y `firebase.json` las referencia. Se despliegan con `firebase deploy --only database`.
+
+| Ruta | Regla |
+| :--- | :---- |
+| `/` y `/salas` | Sin lectura ni escritura: no se pueden listar salas. |
+| `/salas/{pin}` | `pin` debe cumplir `^[1-9][0-9]{3}$`. Lectura permitida conociendo el PIN. Escritura del nodo completo solo para **crearlo** (no existía, `estado/fase_actual == "lobby"`, `config/host_id` presente y registrado en `jugadores`) o **eliminarlo**. Cualquier otro hijo distinto de `config`, `estado`, `jugadores`, `rondas` y `diagnostico_final` se rechaza. |
+| `config` | Estructura validada: nombre de 1 a 40 caracteres, `tiempo_debate_seg` entre 15 y 900, modos válidos. Solo se escribe al crear la sala. |
+| `estado` | Escribible si la sala existe. `fase_actual` ∈ {`lobby`, `ronda_activa`, `votacion`, `careo`, `resultados_ronda`, `diagnostico_final`}; `ronda_actual` entre 0 y 5. |
+| `jugadores/{playerId}` | Alta solo si `estado/fase_actual == "lobby"`. El tope de 11 jugadores **no** se comprueba aquí (el lenguaje de reglas de Realtime Database no puede contar hijos): lo aplica `FirebaseRoomService.unirseASala` (ver más abajo). Actualizar o eliminar un nodo existente está permitido (marcador del anfitrión, salida, `onDisconnect`). Alias de 1 a 20 caracteres y `avatar_color_index` entre 0 y 7 (la paleta tiene 8 colores: del noveno jugador en adelante se reutilizan de forma cíclica). |
+| `rondas/{n}/votos/{playerId}` | `n` de 1 a 5. Solo si `fase_actual == "votacion"`, el votante está en `jugadores`, **no existía un voto previo** (no se puede cambiar), el elegido está en la sala y no es el propio votante. |
+| `rondas/{n}/listos/{playerId}` | Solo `true`, una vez, con `fase_actual == "careo"` y el jugador en la sala. |
+| `rondas/{n}/*` (resto, incluidos `defensor_ids` y `detractor_ids`) y `diagnostico_final` | Escribibles mientras la sala existe. |
+
+**Tope de 11 jugadores:** como las reglas no pueden contar los hijos de `jugadores`, el cupo lo aplica el cliente en `FirebaseRoomService.unirseASala`: rechaza la unión si ya hay 11 jugadores (*"La sala está llena: ya hay 11 jugadores."*) y, tras escribir su nodo, vuelve a leer `jugadores`. Si dos invitados entraron a la vez y el propio quedó en una posición mayor que 11 (ordenando por `unido_en`), elimina su nodo y muestra *"La sala se llenó justo antes de entrar."*.
+
+**Límite actual:** sin Firebase Authentication, las reglas validan la forma de los datos, las fases y el cupo, pero no pueden comprobar **quién** escribe: cualquiera que conozca el PIN podría escribir con el `playerId` de otro o eliminar la sala. Para cerrarlo, el siguiente paso es usar Firebase Anonymous Auth (`playerId = auth.uid`) y exigir `$playerId === auth.uid` en las hojas propias y `auth.uid === config/host_id` en `estado`, `rondas` y `diagnostico_final`.

@@ -9,7 +9,7 @@ import '../../core/widgets/brutalist_card.dart';
 import '../../core/widgets/dilema_card.dart';
 import '../../core/widgets/segmented_round_bar.dart';
 import '../../core/widgets/waiting_host_banner.dart';
-import '../game_router/data/mock_partida_controller.dart';
+import '../game_router/data/partida_controller.dart';
 import 'widgets/debate_role_visuals.dart';
 
 /// Fase `roles`: dilema, rol y duelo de turnos, en ese orden.
@@ -18,20 +18,19 @@ import 'widgets/debate_role_visuals.dart';
 /// de `DebateTimerScreen`):
 /// 1. Al entrar se abre solo el modal de ayuda de Debate Absurdo, salvo que el
 ///    jugador marcara "No volver a mostrar" en esta partida
-///    (`MockPartidaController.ocultarAyudaDebate`).
+///    (`PartidaController.ocultarAyudaDebate`).
 /// 2. Al cerrarlo (o de inmediato si se omitió) aparecen escalonados: EL
 ///    DILEMA → [pausaEntrePasos] → TU ROL → [pausaEntrePasos] → ¿QUIÉN ABRE EL
 ///    DEBATE?, cuyo duelo resalta al primer orador tras ~900 ms.
-/// 3. Resuelto el duelo, el anfitrión ve "Iniciar debate (7s)": al pulsarlo o
-///    al llegar a 0 s escribe `fase_actual = debate`. Abrir el `?` manual
-///    pausa la cuenta hasta cerrar el modal.
+/// 3. El anfitrión tiene "Iniciar debate" habilitado desde el primer instante
+///    y sin cuenta regresiva: la mesa lee con calma y el anfitrión pulsa
+///    cuando estén listos, lo que escribe `fase_actual = debate`.
 ///
 /// No navega: el cambio de pantalla lo provoca `fase_actual = debate`.
 class DebateRoleScreen extends StatefulWidget {
-  final MockPartidaController controller;
+  final PartidaController controller;
 
   static const Duration pausaEntrePasos = Duration(milliseconds: 750);
-  static const int segundosAutoInicio = 7;
 
   const DebateRoleScreen({super.key, required this.controller});
 
@@ -42,15 +41,12 @@ class DebateRoleScreen extends StatefulWidget {
 class _DebateRoleScreenState extends State<DebateRoleScreen> {
   /// 0 = nada visible; 1 = dilema; 2 = + rol; 3 = + duelo.
   int _paso = 0;
-  bool _dueloResuelto = false;
   bool _modalAbierto = false;
   bool _secuenciaIniciada = false;
-  int _segundosRestantes = DebateRoleScreen.segundosAutoInicio;
 
   Timer? _timerSecuencia;
-  Timer? _cuentaRegresiva;
 
-  MockPartidaController get _c => widget.controller;
+  PartidaController get _c => widget.controller;
 
   @override
   void initState() {
@@ -67,17 +63,14 @@ class _DebateRoleScreenState extends State<DebateRoleScreen> {
   @override
   void dispose() {
     _timerSecuencia?.cancel();
-    _cuentaRegresiva?.cancel();
     super.dispose();
   }
 
-  /// Modal de ayuda (automático o desde el `?`). Mientras está abierto, la
-  /// cuenta regresiva queda en pausa; al cerrarlo arranca la secuencia (si
-  /// aún no había empezado) o se reanuda la cuenta.
+  /// Modal de ayuda (automático o desde el `?`). Al cerrarlo arranca la
+  /// secuencia si aún no había empezado.
   Future<void> _abrirAyuda() async {
     if (_modalAbierto) return;
     _modalAbierto = true;
-    _cuentaRegresiva?.cancel();
     await showModeHelpDialog(
       context,
       ModoJuego.debateAbsurdo,
@@ -86,11 +79,7 @@ class _DebateRoleScreenState extends State<DebateRoleScreen> {
     );
     if (!mounted) return;
     _modalAbierto = false;
-    if (!_secuenciaIniciada) {
-      _iniciarSecuencia();
-    } else if (_dueloResuelto) {
-      _reanudarCuenta();
-    }
+    if (!_secuenciaIniciada) _iniciarSecuencia();
   }
 
   void _iniciarSecuencia() {
@@ -106,29 +95,7 @@ class _DebateRoleScreenState extends State<DebateRoleScreen> {
     });
   }
 
-  void _onDueloResuelto() {
-    if (!mounted) return;
-    setState(() => _dueloResuelto = true);
-    if (!_modalAbierto) _reanudarCuenta();
-  }
-
-  void _reanudarCuenta() {
-    if (!_c.esHostLocal) return;
-    _cuentaRegresiva?.cancel();
-    _cuentaRegresiva = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return;
-      if (_segundosRestantes <= 1) {
-        t.cancel();
-        setState(() => _segundosRestantes = 0);
-        _iniciarDebate();
-        return;
-      }
-      setState(() => _segundosRestantes--);
-    });
-  }
-
   void _iniciarDebate() {
-    _cuentaRegresiva?.cancel();
     _timerSecuencia?.cancel();
     _c.iniciarDebate();
   }
@@ -146,7 +113,7 @@ class _DebateRoleScreenState extends State<DebateRoleScreen> {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
               child: SegmentedRoundBar(
                 rondaActual: _c.rondaActual,
-                totalRondas: MockPartidaController.totalRondas,
+                totalRondas: PartidaController.totalRondas,
                 modo: _c.modoRondaActual,
                 onAyuda: _abrirAyuda,
               ),
@@ -158,10 +125,20 @@ class _DebateRoleScreenState extends State<DebateRoleScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (_paso >= 1)
-                      _Aparicion(child: DilemaCard(dilema: ronda.dilema)),
+                      _Aparicion(
+                        child: DilemaCard(
+                          dilema: ronda.dilema,
+                          origen: ronda.metaLlm,
+                        ),
+                      ),
                     if (_paso >= 2) ...[
                       const SizedBox(height: 16),
-                      _Aparicion(child: _TarjetaRol(visual: visual)),
+                      _Aparicion(
+                        child: _TarjetaRol(
+                          visual: visual,
+                          companero: textoCompanero(_c),
+                        ),
+                      ),
                     ],
                     if (_paso >= 3) ...[
                       const SizedBox(height: 22),
@@ -180,11 +157,13 @@ class _DebateRoleScreenState extends State<DebateRoleScreen> {
                             const SizedBox(height: 10),
                             SpeakerFocusDuel(
                               key: ValueKey('duelo_${ronda.numero}'),
-                              defensorAlias: _c.aliasDe(ronda.defensorId),
-                              detractorAlias: _c.aliasDe(ronda.detractorId),
+                              defensorAlias: _c.aliasBando(ronda.defensorId),
+                              detractorAlias: _c.aliasBando(ronda.detractorId),
                               abreDefensor:
                                   ronda.primerOradorId == ronda.defensorId,
-                              onResuelto: _onDueloResuelto,
+                              oradorAlias: ronda.primerOradorId == null
+                                  ? null
+                                  : _c.aliasDe(ronda.primerOradorId!),
                             ),
                           ],
                         ),
@@ -194,21 +173,20 @@ class _DebateRoleScreenState extends State<DebateRoleScreen> {
                 ),
               ),
             ),
-            if (_dueloResuelto)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                child: _Aparicion(
-                  child: _c.esHostLocal
-                      ? BrutalistButton(
-                          label: 'Iniciar debate (${_segundosRestantes}s)',
-                          icon: Icons.timer_outlined,
-                          onPressed: _iniciarDebate,
-                        )
-                      : const EsperandoAnfitrionBanner(
-                          texto: 'Esperando a que el anfitrión inicie el debate...',
-                        ),
-                ),
-              ),
+            // Sin cuenta regresiva: el botón está habilitado desde el primer
+            // frame y el debate empieza solo cuando el anfitrión lo pulsa.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              child: _c.esHostLocal
+                  ? BrutalistButton(
+                      label: 'Iniciar debate',
+                      icon: Icons.play_arrow_rounded,
+                      onPressed: _iniciarDebate,
+                    )
+                  : const EsperandoAnfitrionBanner(
+                      texto: 'Esperando a que el anfitrión inicie el debate...',
+                    ),
+            ),
           ],
         ),
       ),
@@ -242,10 +220,22 @@ class _Aparicion extends StatelessWidget {
   }
 }
 
+/// En 2 vs. 2: `"Tu compañero defensor: <Alias>"` (o detractor) para el
+/// jugador local. `null` en 1 vs. 1 o si es público.
+String? textoCompanero(PartidaController c) {
+  final companero = c.rondaEnCurso.companeroDe(c.uidLocal);
+  if (companero == null) return null;
+  final bando = c.rolLocal == RolJugador.defensor ? 'defensor' : 'detractor';
+  return 'Tu compañero $bando: ${c.aliasDe(companero)}';
+}
+
 class _TarjetaRol extends StatelessWidget {
   final RolVisual visual;
 
-  const _TarjetaRol({required this.visual});
+  /// Ver [textoCompanero].
+  final String? companero;
+
+  const _TarjetaRol({required this.visual, this.companero});
 
   @override
   Widget build(BuildContext context) {
@@ -285,6 +275,24 @@ class _TarjetaRol extends StatelessWidget {
               height: 1.3,
             ),
           ),
+          if (companero != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: AppColors.lavender,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                companero!,
+                style: const TextStyle(
+                  color: AppColors.obsidian,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -298,6 +306,10 @@ class SpeakerFocusDuel extends StatefulWidget {
   final String defensorAlias;
   final String detractorAlias;
   final bool abreDefensor;
+
+  /// Alias de quien abre (`primer_orador_id`). En 2 vs. 2 las tarjetas
+  /// muestran a la pareja ("Ana y Luis"), pero abre una sola persona.
+  final String? oradorAlias;
   final VoidCallback? onResuelto;
 
   const SpeakerFocusDuel({
@@ -305,6 +317,7 @@ class SpeakerFocusDuel extends StatefulWidget {
     required this.defensorAlias,
     required this.detractorAlias,
     required this.abreDefensor,
+    this.oradorAlias,
     this.onResuelto,
   });
 
@@ -354,9 +367,9 @@ class _SpeakerFocusDuelState extends State<SpeakerFocusDuel> {
 
   @override
   Widget build(BuildContext context) {
-    final abre = widget.abreDefensor
-        ? widget.defensorAlias
-        : widget.detractorAlias;
+    final abre =
+        widget.oradorAlias ??
+        (widget.abreDefensor ? widget.defensorAlias : widget.detractorAlias);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

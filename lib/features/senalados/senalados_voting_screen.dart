@@ -11,7 +11,7 @@ import '../../core/widgets/esperando_votos_card.dart';
 import '../../core/widgets/player_avatar_icon.dart';
 import '../../core/widgets/sello_seleccionado.dart';
 import '../../core/widgets/segmented_round_bar.dart';
-import '../game_router/data/mock_partida_controller.dart';
+import '../game_router/data/partida_controller.dart';
 
 /// Señalados · fase `votacion`: dilema + voto ciego **antes** de hablar.
 ///
@@ -22,11 +22,11 @@ import '../game_router/data/mock_partida_controller.dart';
 ///
 /// Mismo ritmo de onboarding que `DebateRoleScreen`:
 /// 1. Modal de ayuda automático (salvo "No volver a mostrar", guardado en
-///    `MockPartidaController.ocultarAyudaSenalados`).
+///    `PartidaController.ocultarAyudaSenalados`).
 /// 2. Al cerrarlo (o de inmediato): dilema → [pausaEntrePasos] → candidatos →
 ///    [pausaEntrePasos] → botón de voto (bloqueado hasta elegir a alguien).
 class SenaladosVotingScreen extends StatefulWidget {
-  final MockPartidaController controller;
+  final PartidaController controller;
 
   static const Duration pausaEntrePasos = Duration(milliseconds: 750);
 
@@ -45,7 +45,7 @@ class _SenaladosVotingScreenState extends State<SenaladosVotingScreen> {
   bool _modalAbierto = false;
   Timer? _timerSecuencia;
 
-  MockPartidaController get _c => widget.controller;
+  PartidaController get _c => widget.controller;
 
   @override
   void initState() {
@@ -107,7 +107,7 @@ class _SenaladosVotingScreenState extends State<SenaladosVotingScreen> {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
               child: SegmentedRoundBar(
                 rondaActual: c.rondaActual,
-                totalRondas: MockPartidaController.totalRondas,
+                totalRondas: PartidaController.totalRondas,
                 modo: c.modoRondaActual,
                 onAyuda: _abrirAyuda,
               ),
@@ -119,7 +119,10 @@ class _SenaladosVotingScreenState extends State<SenaladosVotingScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          DilemaCard(dilema: ronda.dilema),
+                          DilemaCard(
+                            dilema: ronda.dilema,
+                            origen: ronda.metaLlm,
+                          ),
                           const SizedBox(height: 4),
                           EsperandoVotosCard(
                             titulo: 'VOTO REGISTRADO',
@@ -148,6 +151,7 @@ class _SenaladosVotingScreenState extends State<SenaladosVotingScreen> {
                                 DilemaCard(
                                   etiqueta: 'SEÑALA EN SECRETO',
                                   dilema: ronda.dilema,
+                                  origen: ronda.metaLlm,
                                 ),
                                 const SizedBox(height: 10),
                                 const Text(

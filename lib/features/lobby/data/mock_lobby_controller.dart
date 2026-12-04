@@ -1,9 +1,9 @@
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
-
 import '../../../core/constants/game_categories.dart';
 import '../../../core/constants/player_avatar_colors.dart';
+import '../../game_router/data/mock_partida_controller.dart';
+import 'lobby_controller.dart';
 
 class MockPlayer {
   final String uid;
@@ -22,14 +22,18 @@ class MockPlayer {
   });
 }
 
-class MockLobbyController extends ChangeNotifier {
-  String pin = '4827';
-  String nombreSala = '';
-  bool esHost = true;
-  List<String> categorias = [GameCategories.porDefecto];
-  Set<String> modosActivos = {'debate_absurdo', 'senalados'};
-  int tiempoDebateSeg = 120;
-  List<MockPlayer> jugadores = [];
+/// Lobby de un solo dispositivo: el local es el anfitrión y el resto de la
+/// mesa se simula (*Simular entrada de jugador*). Se usa en las pruebas y
+/// cuando Firebase no está disponible.
+class MockLobbyController extends LobbyController {
+  MockLobbyController() {
+    pin = '4827';
+    categorias = [GameCategories.porDefecto];
+    modosActivos = {'debate_absurdo', 'senalados'};
+  }
+
+  @override
+  bool get esSimulacion => true;
 
   static const List<MockPlayer> _botPool = [
     MockPlayer(
@@ -58,13 +62,14 @@ class MockLobbyController extends ChangeNotifier {
     ),
   ];
 
-  void crearSala({
+  @override
+  Future<String?> crearSala({
     required String sala,
     required String hostAlias,
     required List<String> categoriasSeleccionadas,
     required Set<String> modos,
     required int tiempoSeg,
-  }) {
+  }) async {
     pin = (1000 + Random().nextInt(9000)).toString();
     nombreSala = sala.trim();
     esHost = true;
@@ -80,12 +85,14 @@ class MockLobbyController extends ChangeNotifier {
       ),
     ];
     notifyListeners();
+    return null;
   }
 
-  void unirseASala({
+  @override
+  Future<String?> unirseASala({
     required String pinIngresado,
     required String playerAlias,
-  }) {
+  }) async {
     pin = pinIngresado;
     nombreSala = 'Noche de Viernes';
     esHost = false;
@@ -113,10 +120,12 @@ class MockLobbyController extends ChangeNotifier {
       ),
     ];
     notifyListeners();
+    return null;
   }
 
+  @override
   void simularJugadorEntrando() {
-    if (jugadores.length >= 6) return;
+    if (jugadores.length >= maxJugadores) return;
     final nextIndex = (jugadores.length - 1) % _botPool.length;
     final candidate = _botPool[nextIndex];
     final aliasFinal = jugadores.any((j) => j.alias == candidate.alias)
@@ -138,7 +147,12 @@ class MockLobbyController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void reiniciar() {
+  @override
+  MockPartidaController crearPartida() =>
+      MockPartidaController.desdeLobby(this);
+
+  @override
+  Future<void> salir() async {
     jugadores = [];
     notifyListeners();
   }

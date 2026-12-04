@@ -8,11 +8,13 @@ import 'player_avatar_icon.dart';
 class PlayersLobbyCard extends StatelessWidget {
   final List<MockPlayer> players;
   final int minPlayers;
+  final int maxPlayers;
 
   const PlayersLobbyCard({
     super.key,
     required this.players,
     this.minPlayers = 3,
+    this.maxPlayers = 11,
   });
 
   @override
@@ -29,14 +31,19 @@ class PlayersLobbyCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'JUGADORES EN SALA',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.6,
+              // Flexible: con el contador "11 / 11 máx." el título baja de
+              // línea en vez de desbordar en pantallas de 360 px.
+              const Flexible(
+                child: Text(
+                  'JUGADORES EN SALA',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.6,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
@@ -50,7 +57,9 @@ class PlayersLobbyCard extends StatelessWidget {
                   border: Border.all(color: AppColors.obsidian, width: 2),
                 ),
                 child: Text(
-                  '${players.length} / $minPlayers mín.',
+                  players.length < minPlayers
+                      ? '${players.length} / $minPlayers mín.'
+                      : '${players.length} / $maxPlayers máx.',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w900,

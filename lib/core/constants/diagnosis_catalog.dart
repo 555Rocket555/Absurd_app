@@ -28,7 +28,7 @@ class DiagnosisCatalog {
       filosofo: 'SARTRE',
       marcoTeorico: 'EXISTENCIALISMO',
       assetPath: 'assets/images/personajes/abogado_diablo.png',
-      descripcionDemo: 'Sartre diría que estás condenado a ser libre y usaste esa libertad para defender lo indefendible sin pestañear.',
+      descripcionDemo: 'Sartre te diagnostica mala fe con licencia: usaste la libertad como coartada para defender lo indefendible. Nadie te obligó; por eso tu culpa es enteramente tuya.',
     ),
     'policia_moral': CharacterArchetype(
       id: 'policia_moral',
@@ -36,7 +36,7 @@ class DiagnosisCatalog {
       filosofo: 'KANT',
       marcoTeorico: 'DEONTOLOGÍA',
       assetPath: 'assets/images/personajes/policia_moral.png',
-      descripcionDemo: 'Kant aplaudiría tu rigor absoluto para juzgar a los demás, aunque buscaste tecnicismos cuando te tocó defenderte.',
+      descripcionDemo: 'Kant te reconocería el rigor universal que exiges a los demás. Lástima que tu imperativo traiga cláusula de excepción con tu nombre.',
     ),
     'calculadora_humana': CharacterArchetype(
       id: 'calculadora_humana',
@@ -44,7 +44,7 @@ class DiagnosisCatalog {
       filosofo: 'MILL',
       marcoTeorico: 'UTILITARISMO',
       assetPath: 'assets/images/personajes/calculadora_humana.png',
-      descripcionDemo: 'Mill estaría orgulloso: justificaste cada traición asegurando fríamente que era por el bien mayor del grupo.',
+      descripcionDemo: 'Mill aprobaría tu aritmética moral: cada amigo sacrificado cuadró en la hoja de cálculo. El bien mayor nunca tuvo cara ni nombre para ti.',
     ),
     'martillo_sin_piedad': CharacterArchetype(
       id: 'martillo_sin_piedad',
@@ -52,7 +52,7 @@ class DiagnosisCatalog {
       filosofo: 'NIETZSCHE',
       marcoTeorico: 'VOLUNTAD DE PODER',
       assetPath: 'assets/images/personajes/martillo_sin_piedad.png',
-      descripcionDemo: 'Nietzsche vería en ti pura voluntad de poder: aplastaste argumentos emocionales sin mostrar una pizca de culpa.',
+      descripcionDemo: 'Nietzsche filosofaría a martillazos contigo: demoliste cada argumento sentimental sin pedir perdón. La compasión te pareció debilidad ajena.',
     ),
     'pesimista_profesional': CharacterArchetype(
       id: 'pesimista_profesional',
@@ -60,7 +60,7 @@ class DiagnosisCatalog {
       filosofo: 'SCHOPENHAUER',
       marcoTeorico: 'PESIMISMO METAFÍSICO',
       assetPath: 'assets/images/personajes/pesimista_profesional.png',
-      descripcionDemo: 'Schopenhauer confirmó su teoría contigo: aceptaste cada señalamiento con resignación filosófica ante la miseria humana.',
+      descripcionDemo: 'Schopenhauer encontró a su discípulo: cada derrota confirmó tu sospecha de que el egoísmo gobierna la mesa. Sufrir te sienta, y lo sabes.',
     ),
     'amante_liquido': CharacterArchetype(
       id: 'amante_liquido',
@@ -68,7 +68,7 @@ class DiagnosisCatalog {
       filosofo: 'BAUMAN',
       marcoTeorico: 'MODERNIDAD LÍQUIDA',
       assetPath: 'assets/images/personajes/amante_liquido.png',
-      descripcionDemo: 'Bauman describiría tus alianzas como modernidad líquida: cambiaste de bando en cada ronda sin comprometerte con nadie.',
+      descripcionDemo: 'Bauman te pondría de ejemplo: tus lealtades duraron lo que duró su conveniencia. Soltaste a cada aliado antes de que pudiera cobrarte el compromiso.',
     ),
     'vigilante_panoptico': CharacterArchetype(
       id: 'vigilante_panoptico',
@@ -76,7 +76,7 @@ class DiagnosisCatalog {
       filosofo: 'FOUCAULT',
       marcoTeorico: 'VIGILANCIA Y CASTIGO',
       assetPath: 'assets/images/personajes/vigilante_panoptico.png',
-      descripcionDemo: 'Foucault notó cómo observaste en silencio desde las sombras para castigar con tu voto a cualquiera que intentara liderar.',
+      descripcionDemo: 'Foucault reconocería tu torre de vigilancia: observaste en silencio y castigaste con el voto a quien se atrevió a destacar. El poder nunca necesitó tu voz.',
     ),
     'sindicalista_caos': CharacterArchetype(
       id: 'sindicalista_caos',
@@ -84,7 +84,7 @@ class DiagnosisCatalog {
       filosofo: 'MARX',
       marcoTeorico: 'MATERIALISMO HISTÓRICO',
       assetPath: 'assets/images/personajes/sindicalista_caos.png',
-      descripcionDemo: 'Marx aprobaría tu instinto subversivo: organizaste al grupo contra quien iba ganando y culpaste al sistema al perder.',
+      descripcionDemo: 'Marx aplaudiría tu conciencia de clase selectiva: solo cuestionaste la legitimidad del juego cuando ibas perdiendo. Tu revolución dura lo que tu derrota.',
     ),
     'rebelde_absurdo': CharacterArchetype(
       id: 'rebelde_absurdo',
@@ -92,7 +92,7 @@ class DiagnosisCatalog {
       filosofo: 'CAMUS',
       marcoTeorico: 'ABSURDISMO',
       assetPath: 'assets/images/personajes/rebelde_absurdo.png',
-      descripcionDemo: 'Camus sonreiría al verte: abrazaste las posturas más ridículas con humor y calma absoluta frente al caos de la mesa.',
+      descripcionDemo: 'Camus te imaginaría feliz empujando tu roca: sostuviste posturas imposibles con una calma insultante. Si nada tiene sentido, al menos perdiste con estilo.',
     ),
     'detective_excusas': CharacterArchetype(
       id: 'detective_excusas',
@@ -100,7 +100,7 @@ class DiagnosisCatalog {
       filosofo: 'BEAUVOIR',
       marcoTeorico: 'EXISTENCIALISMO FEMINISTA',
       assetPath: 'assets/images/personajes/detective_excusas.png',
-      descripcionDemo: 'Simone de Beauvoir celebraría tu lucidez para desmantelar las fachadas morales y excusas baratas de tus amigos.',
+      descripcionDemo: 'Simone de Beauvoir celebraría tu olfato para la mala fe ajena: desarmaste cada coartada de la mesa. Las tuyas, curiosamente, siguen intactas.',
     ),
     'operador_tranvias': CharacterArchetype(
       id: 'operador_tranvias',
@@ -108,7 +108,7 @@ class DiagnosisCatalog {
       filosofo: 'GREENE',
       marcoTeorico: 'TEORÍA DEL PROCESO DUAL',
       assetPath: 'assets/images/personajes/operador_tranvias.png',
-      descripcionDemo: 'Joshua Greene mediría tu corteza prefrontal: resolviste dilemas extremos en segundos con frialdad quirúrgica.',
+      descripcionDemo: 'Joshua Greene estudiaría tu corteza prefrontal: jalaste la palanca sin temblar cada vez que el daño parecía inevitable. La culpa no alcanzó a subirse al tranvía.',
     ),
     'tribalista_incondicional': CharacterArchetype(
       id: 'tribalista_incondicional',
@@ -116,7 +116,7 @@ class DiagnosisCatalog {
       filosofo: 'HAIDT',
       marcoTeorico: 'INTUICIONISMO SOCIAL',
       assetPath: 'assets/images/personajes/tribalista_incondicional.png',
-      descripcionDemo: 'Jonathan Haidt lo predijo: votaste por pura intuición emocional y lealtad tribal, inventando excusas lógicas después.',
+      descripcionDemo: 'Jonathan Haidt lo predijo: votaste con las vísceras y la lealtad tribal, y la lógica llegó después a firmar. Primero los tuyos; la verdad, si sobra tiempo.',
     ),
     'nino_estrellitas': CharacterArchetype(
       id: 'nino_estrellitas',
@@ -124,7 +124,7 @@ class DiagnosisCatalog {
       filosofo: 'KOHLBERG',
       marcoTeorico: 'DESARROLLO MORAL',
       assetPath: 'assets/images/personajes/nino_estrellitas.png',
-      descripcionDemo: 'Kohlberg te ubicaría buscando aprobación social: evitaste conflictos directos para quedar bien con toda la sala.',
+      descripcionDemo: 'Kohlberg te ubicaría en la etapa del buen chico: esquivaste cada fricción para conservar la aprobación de la mesa. Tu neutralidad fue puro cálculo.',
     ),
     'arquitecto_coartadas': CharacterArchetype(
       id: 'arquitecto_coartadas',
@@ -132,7 +132,7 @@ class DiagnosisCatalog {
       filosofo: 'BANDURA',
       marcoTeorico: 'DESCONEXIÓN MORAL',
       assetPath: 'assets/images/personajes/arquitecto_coartadas.png',
-      descripcionDemo: 'Bandura estudiaría tu desconexión moral: fuiste el más señalado, pero siempre culpaste a las circunstancias.',
+      descripcionDemo: 'Bandura documentaría tu desconexión moral: acumulaste señalamientos y aun así el culpable siempre fue el contexto. Tus eufemismos merecen patente.',
     ),
     'principe_sombras': CharacterArchetype(
       id: 'principe_sombras',
@@ -140,7 +140,7 @@ class DiagnosisCatalog {
       filosofo: 'MAQUIAVELO',
       marcoTeorico: 'REALISMO POLÍTICO',
       assetPath: 'assets/images/personajes/principe_sombras.png',
-      descripcionDemo: 'Maquiavelo tomaría notas de ti: manipulaste la conversación previa para desviar los señalamientos hacia otros.',
+      descripcionDemo: 'Maquiavelo tomaría notas: moviste la percepción de la mesa sin pisar nunca el estrado. Ser temido en silencio te resultó más rentable que ser amado.',
     ),
     'cinico_barril': CharacterArchetype(
       id: 'cinico_barril',
@@ -148,7 +148,7 @@ class DiagnosisCatalog {
       filosofo: 'DIÓGENES',
       marcoTeorico: 'CINISMO',
       assetPath: 'assets/images/personajes/cinico_barril.png',
-      descripcionDemo: 'Diógenes te invitaría a su barril: te burlaste de toda solemnidad moral con sarcasmo brutal y aun así convenciste al jurado.',
+      descripcionDemo: 'Diógenes te cedería su barril: ridiculizaste la solemnidad moral de todos y aun así cobraste los votos. Despreciar el juego nunca te impidió ganarlo.',
     ),
   };
 
