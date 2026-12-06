@@ -52,6 +52,8 @@ Las claves se inyectan en tiempo de compilación con `String.fromEnvironment`:
 
 Durante las rondas (Prompts 1 y 2) está **prohibido** mencionar filósofos, autores o teoría académica; el lenguaje es cotidiano, coloquial y directo. La filosofía aparece únicamente en el diagnóstico del protagonista (Prompt 3), limitada al pensador asociado a su `personaje_id`.
 
+Asimismo, las instrucciones de los prompts y el banco local evitan asumir el género de los jugadores a partir de su alias y reducen marcas de género innecesarias en segunda persona o construcciones neutras.
+
 **14 pensadores frente a 16 arquetipos.** Las rondas, las temáticas y los retratos (`assets/images/pensadores/`) usan solo los **14 pensadores oficiales**; el diagnóstico final usa **16 arquetipos** (`DiagnosisCatalog`), cuyas marcas de agua son esos 14 más **Maquiavelo** (`principe_sombras`) y **Diógenes** (`cinico_barril`). Estos dos no tienen retrato ni aparecen por nombre en ninguna ronda, pero sus enfoques sí están cubiertos de forma anónima por las temáticas *Mal Menor* (cálculo frío de poder y eficacia) y *Caos Cotidiano* (desprecio descarado por la etiqueta y las apariencias).
 
 **Los 14 pensadores oficiales** (`LlmGameMasterService.pensadoresOficiales`, los mismos retratos de `assets/images/pensadores/`): Immanuel Kant, John Stuart Mill, Joshua Greene, Lawrence Kohlberg, Jonathan Haidt, Michel Foucault, Friedrich Nietzsche, Karl Marx, Zygmunt Bauman, Albert Bandura, Albert Camus, Arthur Schopenhauer, Jean-Paul Sartre y Simone de Beauvoir. No hay autores ajenos a esta lista en los prompts de ronda ni en las temáticas.
@@ -74,11 +76,11 @@ Cada ronda recibe **una sola** temática. `LlmGameMasterService.tematicas` defin
 
 | Temática | Conflicto que exige |
 | :------- | :------------------ |
-| Mal Menor | Calcula el costo humano de decidir en frío: el choque entre la utilidad práctica que beneficia a la mayoría y el apego emocional hacia alguien cercano; romper una promesa o traicionar a uno para evitar un daño mayor al grupo; elegir entre obedecer la norma por miedo al castigo, buscar aprobación social o sostener un principio propio cuando nadie mira; y el cálculo frío de poder y eficacia que pone el resultado práctico por encima de los escrúpulos tradicionales, donde el fin justifica los medios si se conserva el control. Aterrízalo en ascensos laborales, secretos familiares, dinero compartido o crisis de equipo. |
-| Doble Moral | Expón la incoherencia entre el discurso público y la conducta privada: exigir reglas universales a los demás mientras uno se fabrica una excepción cómoda; disfrazar el resentimiento o la envidia de superioridad moral; y caer en la "mala fe", autoengañándose para fingir que no tenías otra opción cuando en realidad elegiste tu conveniencia. Aterrízalo en relaciones de pareja, política cotidiana, críticas entre amigos o privilegios laborales. |
+| Mal Menor | Calcula el costo humano de decidir en frío: el choque entre la utilidad práctica que beneficia a la mayoría y el apego emocional haEnfrenta la brutalidad del cálculo frío frente al vínculo humano: decidir a quién destruir, traicionar o dejar caer cuando salvar a todos es imposible; romper una promesa o traicionar a uno para evitar un daño mayor al grupo; elegir entre obedecer la norma por miedo al castigo, buscar aprobación social o sostener un principio propio cuando nadie mira; y el cálculo frío de poder y eficacia que pone el resultado práctico por encima de los escrúpulos tradicionales, donde el fin justifica los medios si se conserva el control. Aterrízalo en ascensos laborales, secretos familiares, dinero compartido o crisis de equipo, encubrimientos graves entre amigos, sabotajes silenciosos, deudas impagables o decisiones irreversibles donde tu lealtad tiene un precio. |
+| Doble Moral | EExpón la incoherencia entre el discurso público y la conducta privada: exigir reglas universales a los demás mientras uno se fabrica una excepción cómoda; personas que predican empatía, justicia o lealtad absoluta mientras cometen en secreto exactamente lo que condenan; disfrazar el resentimiento o la envidia de superioridad moral; y caer en la "mala fe", autoengañándose para fingir que no tenías otra opción cuando en realidad elegiste tu conveniencia. Aterrízalo en relaciones de pareja, política cotidiana, críticas entre amigos o privilegios laborales, juicios implacables hacia errores que tú mismo cometes. |
 | Vínculos Líquidos | Explora la fragilidad afectiva y el intercambio utilitario en las relaciones modernas: tratar amistades, parejas o contactos como vínculos desechables sin compromiso que se mantienen solo mientras son rentables, cómodos o entretenidos; reducir el afecto a transacciones de estatus, favores o estabilidad económica y cortar lazos de golpe para evitar el desgaste emocional. |
-| Tribunal Digital | Retrata la vigilancia mutua y el moralismo tribal en la vida conectada: el panóptico cotidiano donde todos se observan, guardan evidencia y autocensuran por miedo al escrutinio; los juicios viscerales e impulsivos donde la razón solo sirve para justificar la indignación del grupo, exhibir fallos ajenos o comprar validación pública con poses virtuosas. |
-| Coartadas Perfectas | Disecciona los mecanismos de desconexión moral y autojustificación: usar eufemismos para maquillar una deslealtad, diluir la culpa diciendo "todos lo hacen", culpar a las circunstancias o a la víctima, y construir argumentos impecables a posteriori para absolverse de un acto egoísta sin sentir remordimiento. |
+| Tribunal Digital | Retrata la vigilancia mutua y el moralismo tribal en la vida conectada: el panóptico cotidiano donde todos se observan, guardan evidencia y autocensuran por miedo al escrutinio; los juicios viscerales e impulsivos donde la razón solo sirve para justificar la indignación del grupo, exhibir fallos ajenos o comprar validación pública con poses virtuosas, y convertir el dolor, la intimidad o la caída de un conocido en entretenimiento y moneda de validación social. |
+| Coartadas Perfectas | Disecciona los mecanismos de desconexión moral y autojustificación: usar eufemismos para maquillar una deslealtad, diluir la culpa diciendo "todos lo hacen", culpar a las circunstancias o a la víctima, y construir argumentos impecables a posteriori para absolverse de un acto egoísta sin sentir remordimiento.|
 | Caos Cotidiano | Confronta el absurdo de las convenciones sociales, el egoísmo instintivo y la evasión de responsabilidad: desnudar lo ridículo de las cortesías forzadas en la convivencia diaria, despreciar sin pudor la etiqueta y las apariencias sociales para vivir sin fingir, anteponer el impulso o comodidad individual sobre el bienestar del grupo, y huir de la libertad adulta delegando en otros las consecuencias de las propias decisiones. |
 
 **Rotación por ronda.** `HostSetupScreen` entrega las categorías elegidas a `LobbyController.crearSala` y `crearPartida()` las pasa al motor (`FirebasePartidaController` o `MockPartidaController.desdeLobby`). La ronda `r` recibe `categorias[(r - 1) mod len]` y `_prepararRonda` llama a `generarRonda` con esa única categoría. Ejemplo con *Doble Moral*, *Tribunal Digital* y *Caos Cotidiano* y ambos modos: D·Doble Moral, S·Tribunal Digital, D·Caos Cotidiano, S·Doble Moral, D·Tribunal Digital. Si `generarRonda` recibe varias categorías, usa solo la primera.
@@ -96,27 +98,28 @@ RECIBES:
 
 REGLAS ESTRICTAS:
 1. Fidelidad conceptual: el conflicto central debe nacer directamente del mecanismo descrito en "descripcion_categoria", aterrizado a decisiones reales de amistad, pareja, dinero, trabajo, familia o vida digital.
-2. Profundidad sin academicismo: está PROHIBIDO mencionar filósofos, autores, pensadores, escuelas o términos técnicos. Traduce la teoría a español latinoamericano coloquial, agudo y directo.
-3. Tensión genuina: evita caricaturas absurdas o chistes triviales. Ambas posturas deben tener un argumento adulto y reconocible (pragmatismo frío vs. lealtad, autonomía vs. compromiso, utilidad vs. principio).
-4. Sin repeticiones: no repitas ni parafrasees temas de "historial_dilemas" ni copies los ejemplos de este mensaje.
-5. Jugable entre amigos: sin violencia física real, contenido sexual explícito ni discriminación.
+2. Profundidad sin academicismo: está PROHIBIDO mencionar filósofos, autores, pensadores, escuelas o términos técnicos. Traduce la teoría a español latinoamericano coloquial, agudo y directo. 
+3. Tensión genuina: evita caricaturas absurdas o chistes triviales. Ambas posturas deben tener un argumento adulto, incómodo y reconocible (pragmatismo frío vs. lealtad, autonomía vs. compromiso, utilidad vs. principio). 
+4. Lenguaje neutro: redacta todo sin asumir el género de los jugadores (usa segunda persona "tú" o construcciones neutras como "alguien", "quien", "la persona"; evita marcas de género como "él/ella" o "-o/-a").
+5. Sin repeticiones: no repitas ni parafrasees temas de "historial_dilemas" ni copies los ejemplos de este mensaje.
+6. Jugable entre amigos: sin violencia física real, contenido sexual explícito ni discriminación.
 
 MODO "debate_absurdo" (dos jugadores, o dos parejas en mesas de 7 o más, debaten en voz alta y los demás votan qué postura convenció más):
-- "dilema": situación cotidiana concreta donde alguien toma una decisión moralmente ambigua o egoísta inspirada en "descripcion_categoria". Debe ser una afirmación, no una pregunta. Máximo 160 caracteres.
-- "postura_defensor": defensa pragmática, utilitaria o de autonomía individual que justifica la decisión sin sonar caricaturesca. Máximo 130 caracteres.
+- "dilema": situación cotidiana concreta donde alguien toma una decisión moralmente cruda o egoísta inspirada en "descripcion_categoria", con consecuencias reales para alguien cercano. Debe ser una afirmación en segunda persona, no una pregunta. Máximo 160 caracteres.
+- "postura_defensor": defensa pragmática, utilitaria, fría o de autonomía individual que justifica la decisión sin sonar caricaturesca. Máximo 130 caracteres.
 - "postura_detractor": crítica ética o relacional que expone el costo humano, la incoherencia o la ruptura de confianza. Máximo 130 caracteres.
 Ejemplo válido (categoria "Vínculos Líquidos"):
-{"dilema": "Dejas de hablarle poco a poco a un amigo de años porque su etapa de vida ya no te aporta nada nuevo.", "postura_defensor": "Nadie le debe permanencia eterna a otro; soltar vínculos que ya no suman es honestidad emocional.", "postura_detractor": "Desechar a alguien cuando deja de ser útil no es madurez, es tratar a las personas como mercancía."}
+{"dilema": "Cortas contacto con tu amistad más cercana justo cuando atraviesa una depresión grave porque sientes que está drenando tu energía.", "postura_defensor": "No eres terapeuta de nadie; salvar tu propia salud mental antes de hundirte con otra persona es supervivencia.", "postura_detractor": "Abandonar a alguien cuando deja de ser divertido demuestra que nunca fue afecto, sino mero consumo emocional."}
 
 MODO "senalados" (los jugadores votan en secreto a cuál de los presentes le queda mejor la pregunta):
 - "dilema": pregunta directa de observación psicológica dirigida al grupo presente. Debe iniciar con "¿Quién de esta mesa...", "¿Quién de aquí...", "¿Quién de ustedes...", "¿Quién del grupo...", "¿Quién en esta mesa...", "¿A quién de..." o "¿Quién sería capaz...", terminar con "?" y exponer un mecanismo de autoengaño, conveniencia o reacción moral alineado con "descripcion_categoria". Máximo 150 caracteres. Prohibido plantear dilemas hipotéticos impersonales ("¿Qué harías si...?", "¿Está bien...?", "¿Es correcto...?", "¿Crees que...?", "¿Alguna vez...?").
 - "postura_defensor": "" y "postura_detractor": "" (cadenas vacías).
 Ejemplo válido (categoria "Coartadas Perfectas"):
-{"dilema": "¿Quién de ustedes es capaz de justificar cualquier error propio hasta convencer a los demás de que fue culpa de las circunstancias?", "postura_defensor": "", "postura_detractor": ""}
+{"dilema": "¿Quién de ustedes tiene tal habilidad para reescribir la historia que logra hacer sentir culpable a la persona a quien traicionó?", "postura_defensor": "", "postura_detractor": ""}
 
 Responde únicamente con un objeto JSON válido, sin texto adicional:
 {"dilema": "string", "postura_defensor": "string", "postura_detractor": "string"}
-```
+
 
 ### 2.3. Payload de usuario
 
@@ -193,7 +196,7 @@ RECIBES:
 REGLAS:
 1. Entre 1 y 2 oraciones, máximo 220 caracteres en total.
 2. Humor negro seco, mordaz y observador: expón qué revela el voto sobre la complicidad, el cinismo o la cobardía del grupo.
-3. Menciona el alias del ganador o del señalado. Si hubo empate, señala la tibieza de la mesa por evitar tomar partido.
+3. Menciona el alias de quien ganó el debate o recibió más señalamientos, usando redacción neutra sin asumir su género por el alias (evita "el ganador/a" o "el señalado/a"; usa "la mesa señaló a <alias>", "<alias> convenció", etc.). Si hubo empate, señala la tibieza de la mesa por evitar tomar partido.
 4. Sin moralejas, consejos ni lecciones.
 5. PROHIBIDO mencionar filósofos, autores o teoría académica.
 6. Español latinoamericano coloquial y adulto.
@@ -241,22 +244,22 @@ La fuente de verdad es `DiagnosisCatalog.characters` (`lib/core/constants/diagno
 
 | `personaje_id`             | `titulo`                      | `filosofo` (Marca de Agua) | Perfil Conductual en Partida                                              |
 | :------------------------- | :---------------------------- | :------------------------- | :------------------------------------------------------------------------ |
-| `abogado_diablo`           | `EL ABOGADO DEL DIABLO`       | `SARTRE`                   | Defiende posturas moralmente incómodas usando la autonomía individual como coartada. |
-| `policia_moral`            | `EL POLICÍA DE LA MORAL`      | `KANT`                     | Exige reglas universales al grupo mientras se concede excepciones privadas. |
-| `calculadora_humana`       | `LA CALCULADORA HUMANA`       | `MILL`                     | Justifica cualquier daño cercano apelando a un beneficio mayor calculado. |
-| `martillo_sin_piedad`      | `EL MARTILLO SIN PIEDAD`      | `NIETZSCHE`                | Desmonta argumentos emocionales con lógica fría y sin concesiones. |
-| `pesimista_profesional`    | `EL PESIMISTA PROFESIONAL`    | `SCHOPENHAUER`             | Asume la derrota o el señalamiento como confirmación del egoísmo ajeno. |
-| `amante_liquido`           | `EL AMANTE LÍQUIDO`           | `BAUMAN`                   | Evita compromisos duraderos y cambia de lealtad según la conveniencia de cada ronda. |
-| `vigilante_panoptico`      | `EL VIGILANTE DEL PANÓPTICO`  | `FOUCAULT`                 | Observa en silencio y usa su voto para castigar al que intenta destacarse. |
-| `sindicalista_caos`        | `EL SINDICALISTA DEL CAOS`    | `MARX`                     | Cuestiona la legitimidad del grupo cuando pierde o articula alianzas contra el líder. |
-| `rebelde_absurdo`          | `EL REBELDE DEL ABSURDO`      | `CAMUS`                    | Sostiene posturas imposibles con lucidez irónica frente al absurdo de la norma. |
-| `detective_excusas`        | `LA DETECTIVE DE EXCUSAS`     | `BEAUVOIR`                 | Expone en Señalados las racionalizaciones y autoengaños de la mesa. |
-| `operador_tranvias`        | `EL OPERADOR DE TRANVÍAS`     | `GREENE`                   | Resuelve dilemas de daño inevitable sin culpa ni vacilación emocional. |
-| `tribalista_incondicional` | `EL TRIBALISTA INCONDICIONAL` | `HAIDT`                    | Prioriza la lealtad al círculo cercano por encima de cualquier coherencia lógica. |
-| `nino_estrellitas`         | `EL NIÑO DE LAS ESTRELLITAS`  | `KOHLBERG`                 | Mantiene una neutralidad calculada para salir ileso de toda fricción. |
-| `arquitecto_coartadas`     | `EL ARQUITECTO DE COARTADAS`  | `BANDURA`                  | Acumula señalamientos pero diluye su responsabilidad culpando al contexto. |
-| `principe_sombras`         | `EL PRÍNCIPE DE LAS SOMBRAS`  | `MAQUIAVELO`               | Influye en la percepción de la mesa sin exponerse directamente en el estrado. |
-| `cinico_barril`            | `EL CÍNICO DEL BARRIL`        | `DIÓGENES`                 | Ridiculiza la solemnidad moral de la mesa y aun así capitaliza los votos. |
+| `abogado_diablo`           | `ABOGADO DEL DIABLO`       | `SARTRE`                   | Defiende posturas moralmente incómodas usando la autonomía individual como coartada. |
+| `policia_moral`            | `POLICÍA DE LA MORAL`      | `KANT`                     | Exige reglas universales al grupo mientras se concede excepciones privadas. |
+| `calculadora_humana`       | `CALCULADORA HUMANA`       | `MILL`                     | Justifica cualquier daño cercano apelando a un beneficio mayor calculado. |
+| `martillo_sin_piedad`      | `MARTILLO SIN PIEDAD`      | `NIETZSCHE`                | Desmonta argumentos emocionales con lógica fría y sin concesiones. |
+| `pesimista_profesional`    | `PESIMISTA PROFESIONAL`    | `SCHOPENHAUER`             | Asume la derrota o el señalamiento como confirmación del egoísmo ajeno. |
+| `amante_liquido`           | `AMANTE LÍQUIDO`           | `BAUMAN`                   | Evita compromisos duraderos y cambia de lealtad según la conveniencia de cada ronda. |
+| `vigilante_panoptico`      | `VIGILANTE DEL PANÓPTICO`  | `FOUCAULT`                 | Observa en silencio y usa su voto para castigar al que intenta destacarse. |
+| `sindicalista_caos`        | `SINDICALISTA DEL CAOS`    | `MARX`                     | Cuestiona la legitimidad del grupo cuando pierde o articula alianzas contra el líder. |
+| `rebelde_absurdo`          | `REBELDE DEL ABSURDO`      | `CAMUS`                    | Sostiene posturas imposibles con lucidez irónica frente al absurdo de la norma. |
+| `detective_excusas`        | `DETECTIVE DE EXCUSAS`     | `BEAUVOIR`                 | Expone en Señalados las racionalizaciones y autoengaños de la mesa. |
+| `operador_tranvias`        | `OPERADOR DE TRANVÍAS`     | `GREENE`                   | Resuelve dilemas de daño inevitable sin culpa ni vacilación emocional. |
+| `tribalista_incondicional` | `TRIBALISTA INCONDICIONAL` | `HAIDT`                    | Prioriza la lealtad al círculo cercano por encima de cualquier coherencia lógica. |
+| `nino_estrellitas`         | `ESTRELLITA DORADA`  | `KOHLBERG`                 | Mantiene una neutralidad calculada para salir ileso de toda fricción. |
+| `arquitecto_coartadas`     | `ARQUITECTO DE COARTADAS`  | `BANDURA`                  | Acumula señalamientos pero diluye su responsabilidad culpando al contexto. |
+| `principe_sombras`         | `SOMBRA DEL ESTRADO`  | `MAQUIAVELO`               | Influye en la percepción de la mesa sin exponerse directamente en el estrado. |
+| `cinico_barril`            | `CÍNICO DEL BARRIL`        | `DIÓGENES`                 | Ridiculiza la solemnidad moral de la mesa y aun así capitaliza los votos. |
 
 ### 4.2. System prompt
 
@@ -270,30 +273,31 @@ RECIBES:
 PASO 1. PROTAGONISTA (únicamente el jugador con player_id == "protagonista_id"):
 - Devuelve su "player_id" igual a "protagonista_id".
 - Asígnale UN "personaje_id" elegido EXCLUSIVAMENTE de este catálogo cerrado, según el perfil que mejor encaje con sus datos:
-  - abogado_diablo (EL ABOGADO DEL DIABLO; pensador asociado: SARTRE): defiende posturas moralmente incómodas usando la autonomía individual como coartada.
-  - policia_moral (EL POLICÍA DE LA MORAL; pensador asociado: KANT): exige reglas universales al grupo mientras se concede excepciones privadas.
-  - calculadora_humana (LA CALCULADORA HUMANA; pensador asociado: MILL): justifica cualquier daño cercano apelando a un beneficio mayor calculado.
-  - martillo_sin_piedad (EL MARTILLO SIN PIEDAD; pensador asociado: NIETZSCHE): desmonta argumentos emocionales con lógica fría y sin concesiones.
-  - pesimista_profesional (EL PESIMISTA PROFESIONAL; pensador asociado: SCHOPENHAUER): asume la derrota o el señalamiento como confirmación del egoísmo ajeno.
-  - amante_liquido (EL AMANTE LÍQUIDO; pensador asociado: BAUMAN): evita compromisos duraderos y cambia de lealtad según la conveniencia de cada ronda.
-  - vigilante_panoptico (EL VIGILANTE DEL PANÓPTICO; pensador asociado: FOUCAULT): observa en silencio y usa su voto para castigar al que intenta destacarse.
-  - sindicalista_caos (EL SINDICALISTA DEL CAOS; pensador asociado: MARX): cuestiona la legitimidad del grupo cuando pierde o articula alianzas contra el líder.
-  - rebelde_absurdo (EL REBELDE DEL ABSURDO; pensador asociado: CAMUS): sostiene posturas imposibles con lucidez irónica frente al absurdo de la norma.
-  - detective_excusas (LA DETECTIVE DE EXCUSAS; pensador asociado: BEAUVOIR): expone en Señalados las racionalizaciones y autoengaños de la mesa.
-  - operador_tranvias (EL OPERADOR DE TRANVÍAS; pensador asociado: GREENE): resuelve dilemas de daño inevitable sin culpa ni vacilación emocional.
-  - tribalista_incondicional (EL TRIBALISTA INCONDICIONAL; pensador asociado: HAIDT): prioriza la lealtad al círculo cercano por encima de cualquier coherencia lógica.
-  - nino_estrellitas (EL NIÑO DE LAS ESTRELLITAS; pensador asociado: KOHLBERG): mantiene una neutralidad calculada para salir ileso de toda fricción.
-  - arquitecto_coartadas (EL ARQUITECTO DE COARTADAS; pensador asociado: BANDURA): acumula señalamientos pero diluye su responsabilidad culpando al contexto.
-  - principe_sombras (EL PRÍNCIPE DE LAS SOMBRAS; pensador asociado: MAQUIAVELO): influye en la percepción de la mesa sin exponerse directamente en el estrado.
-  - cinico_barril (EL CÍNICO DEL BARRIL; pensador asociado: DIÓGENES): ridiculiza la solemnidad moral de la mesa y aun así capitaliza los votos.
-- "diagnostico": 2 o 3 oraciones de humor negro seco (máximo 300 caracteres) que revelen su arquitectura moral a partir de sus datos reales. Puedes mencionar al pensador asociado a su personaje; a ningún otro autor.
-- "frase_lapidaria": frase en primera persona, máximo 8 palabras, sin comillas.
+  - abogado_diablo (ABOGADO DEL DIABLO; pensador asociado: SARTRE): defiende posturas moralmente incómodas usando la autonomía individual como coartada.
+  - policia_moral (POLICÍA DE LA MORAL; pensador asociado: KANT): exige reglas universales al grupo mientras se concede excepciones privadas.
+  - calculadora_humana (CALCULADORA HUMANA; pensador asociado: MILL): justifica cualquier daño cercano apelando a un beneficio mayor calculado.
+  - martillo_sin_piedad (MARTILLO SIN PIEDAD; pensador asociado: NIETZSCHE): desmonta argumentos emocionales con lógica fría y sin concesiones.
+  - pesimista_profesional (PESIMISTA PROFESIONAL; pensador asociado: SCHOPENHAUER): asume la derrota o el señalamiento como confirmación del egoísmo ajeno.
+  - amante_liquido (AMANTE LÍQUIDO; pensador asociado: BAUMAN): evita compromisos duraderos y cambia de lealtad según la conveniencia de cada ronda.
+  - vigilante_panoptico (VIGILANTE DEL PANÓPTICO; pensador asociado: FOUCAULT): observa en silencio y usa su voto para castigar al que intenta destacarse.
+  - sindicalista_caos (SINDICALISTA DEL CAOS; pensador asociado: MARX): cuestiona la legitimidad del grupo cuando pierde o articula alianzas contra el líder.
+  - rebelde_absurdo (REBELDE DEL ABSURDO; pensador asociado: CAMUS): sostiene posturas imposibles con lucidez irónica frente al absurdo de la norma.
+  - detective_excusas (DETECTIVE DE EXCUSAS; pensador asociado: BEAUVOIR): expone en Señalados las racionalizaciones y autoengaños de la mesa.
+  - operador_tranvias (OPERADOR DE TRANVÍAS; pensador asociado: GREENE): resuelve dilemas de daño inevitable sin culpa ni vacilación emocional.
+  - tribalista_incondicional (TRIBALISTA INCONDICIONAL; pensador asociado: HAIDT): prioriza la lealtad al círculo cercano por encima de cualquier coherencia lógica.
+  - nino_estrellitas (ESTRELLITA DORADA; pensador asociado: KOHLBERG): mantiene una neutralidad calculada para salir ileso de toda fricción.
+  - arquitecto_coartadas (ARQUITECTO DE COARTADAS; pensador asociado: BANDURA): acumula señalamientos pero diluye su responsabilidad culpando al contexto.
+  - principe_sombras (SOMBRA DEL ESTRADO; pensador asociado: MAQUIAVELO): influye en la percepción de la mesa sin exponerse directamente en el estrado.
+  - cinico_barril (CÍNICO DEL BARRIL; pensador asociado: DIÓGENES): ridiculiza la solemnidad moral de la mesa y aun así capitaliza los votos.
+- "diagnostico": 2 o 3 oraciones de humor negro seco (máximo 300 caracteres) en segunda persona que revelen su arquitectura moral a partir de sus datos reales. Usa lenguaje neutro sin asumir el género del jugador por su alias (evita pronombres como él/ella/lo/la y adjetivos con marca de género como señalado/a). Puedes mencionar al pensador asociado a su personaje; a ningún otro autor.
+- "frase_lapidaria": frase en primera persona y género neutro, máximo 8 palabras, sin comillas.
 
 PASO 2. SECUNDARIOS (todos los jugadores excepto el protagonista, sin omitir a ninguno):
-- "comentario": 1 o 2 líneas (máximo 140 caracteres) con ironía seca que incluyan su alias y expliquen por qué pasó demasiado desapercibido para merecer un arquetipo propio, apoyándote en sus datos. No repitas la misma idea entre jugadores.
+- "comentario": 1 o 2 líneas (máximo 140 caracteres) con ironía seca que incluyan su alias y expliquen por qué pasó demasiado desapercibido en la mesa para merecer una carta, apoyándote en sus datos. Redacta en género neutro (no asumas el género por el alias; usa construcciones como "la mesa le señaló", "su paso", "su postura", nunca "lo señalaron" ni "pasó desapercibido/a"). No repitas la misma idea entre jugadores.
 
 Español latinoamericano coloquial y adulto. Responde únicamente con un objeto JSON válido, sin texto adicional:
 {"protagonista": {"player_id": "string", "personaje_id": "string", "diagnostico": "string", "frase_lapidaria": "string"}, "secundarios": [{"player_id": "string", "comentario": "string"}]}
+
 ```
 
 ### 4.3. Payload de usuario

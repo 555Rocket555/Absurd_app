@@ -24,7 +24,7 @@ class DiagnosisCatalog {
   static const Map<String, CharacterArchetype> characters = {
     'abogado_diablo': CharacterArchetype(
       id: 'abogado_diablo',
-      titulo: 'EL ABOGADO DEL DIABLO',
+      titulo: 'ABOGADO DEL DIABLO',
       filosofo: 'SARTRE',
       marcoTeorico: 'EXISTENCIALISMO',
       assetPath: 'assets/images/personajes/abogado_diablo.png',
@@ -32,7 +32,7 @@ class DiagnosisCatalog {
     ),
     'policia_moral': CharacterArchetype(
       id: 'policia_moral',
-      titulo: 'EL POLICÍA DE LA MORAL',
+      titulo: 'POLICÍA DE LA MORAL',
       filosofo: 'KANT',
       marcoTeorico: 'DEONTOLOGÍA',
       assetPath: 'assets/images/personajes/policia_moral.png',
@@ -40,7 +40,7 @@ class DiagnosisCatalog {
     ),
     'calculadora_humana': CharacterArchetype(
       id: 'calculadora_humana',
-      titulo: 'LA CALCULADORA HUMANA',
+      titulo: 'CALCULADORA HUMANA',
       filosofo: 'MILL',
       marcoTeorico: 'UTILITARISMO',
       assetPath: 'assets/images/personajes/calculadora_humana.png',
@@ -48,7 +48,7 @@ class DiagnosisCatalog {
     ),
     'martillo_sin_piedad': CharacterArchetype(
       id: 'martillo_sin_piedad',
-      titulo: 'EL MARTILLO SIN PIEDAD',
+      titulo: 'MARTILLO SIN PIEDAD',
       filosofo: 'NIETZSCHE',
       marcoTeorico: 'VOLUNTAD DE PODER',
       assetPath: 'assets/images/personajes/martillo_sin_piedad.png',
@@ -56,15 +56,15 @@ class DiagnosisCatalog {
     ),
     'pesimista_profesional': CharacterArchetype(
       id: 'pesimista_profesional',
-      titulo: 'EL PESIMISTA PROFESIONAL',
+      titulo: 'PESIMISTA PROFESIONAL',
       filosofo: 'SCHOPENHAUER',
       marcoTeorico: 'PESIMISMO METAFÍSICO',
       assetPath: 'assets/images/personajes/pesimista_profesional.png',
-      descripcionDemo: 'Schopenhauer encontró a su discípulo: cada derrota confirmó tu sospecha de que el egoísmo gobierna la mesa. Sufrir te sienta, y lo sabes.',
+      descripcionDemo: 'Schopenhauer encontró a su mejor aprendiz: cada derrota confirmó tu sospecha de que el egoísmo gobierna la mesa. Sufrir te sienta, y lo sabes.',
     ),
     'amante_liquido': CharacterArchetype(
       id: 'amante_liquido',
-      titulo: 'EL AMANTE LÍQUIDO',
+      titulo: 'AMANTE LÍQUIDO',
       filosofo: 'BAUMAN',
       marcoTeorico: 'MODERNIDAD LÍQUIDA',
       assetPath: 'assets/images/personajes/amante_liquido.png',
@@ -72,7 +72,7 @@ class DiagnosisCatalog {
     ),
     'vigilante_panoptico': CharacterArchetype(
       id: 'vigilante_panoptico',
-      titulo: 'EL VIGILANTE DEL PANÓPTICO',
+      titulo: 'VIGILANTE DEL PANÓPTICO',
       filosofo: 'FOUCAULT',
       marcoTeorico: 'VIGILANCIA Y CASTIGO',
       assetPath: 'assets/images/personajes/vigilante_panoptico.png',
@@ -80,7 +80,7 @@ class DiagnosisCatalog {
     ),
     'sindicalista_caos': CharacterArchetype(
       id: 'sindicalista_caos',
-      titulo: 'EL SINDICALISTA DEL CAOS',
+      titulo: 'SINDICALISTA DEL CAOS',
       filosofo: 'MARX',
       marcoTeorico: 'MATERIALISMO HISTÓRICO',
       assetPath: 'assets/images/personajes/sindicalista_caos.png',
@@ -88,7 +88,7 @@ class DiagnosisCatalog {
     ),
     'rebelde_absurdo': CharacterArchetype(
       id: 'rebelde_absurdo',
-      titulo: 'EL REBELDE DEL ABSURDO',
+      titulo: 'REBELDE DEL ABSURDO',
       filosofo: 'CAMUS',
       marcoTeorico: 'ABSURDISMO',
       assetPath: 'assets/images/personajes/rebelde_absurdo.png',
@@ -96,7 +96,7 @@ class DiagnosisCatalog {
     ),
     'detective_excusas': CharacterArchetype(
       id: 'detective_excusas',
-      titulo: 'LA DETECTIVE DE EXCUSAS',
+      titulo: 'DETECTIVE DE EXCUSAS',
       filosofo: 'BEAUVOIR',
       marcoTeorico: 'EXISTENCIALISMO FEMINISTA',
       assetPath: 'assets/images/personajes/detective_excusas.png',
@@ -104,7 +104,7 @@ class DiagnosisCatalog {
     ),
     'operador_tranvias': CharacterArchetype(
       id: 'operador_tranvias',
-      titulo: 'EL OPERADOR DE TRANVÍAS',
+      titulo: 'OPERADOR DE TRANVÍAS',
       filosofo: 'GREENE',
       marcoTeorico: 'TEORÍA DEL PROCESO DUAL',
       assetPath: 'assets/images/personajes/operador_tranvias.png',
@@ -112,7 +112,7 @@ class DiagnosisCatalog {
     ),
     'tribalista_incondicional': CharacterArchetype(
       id: 'tribalista_incondicional',
-      titulo: 'EL TRIBALISTA INCONDICIONAL',
+      titulo: 'TRIBALISTA INCONDICIONAL',
       filosofo: 'HAIDT',
       marcoTeorico: 'INTUICIONISMO SOCIAL',
       assetPath: 'assets/images/personajes/tribalista_incondicional.png',
@@ -120,15 +120,15 @@ class DiagnosisCatalog {
     ),
     'nino_estrellitas': CharacterArchetype(
       id: 'nino_estrellitas',
-      titulo: 'EL NIÑO DE LAS ESTRELLITAS',
+      titulo: 'ESTRELLITA DORADA',
       filosofo: 'KOHLBERG',
       marcoTeorico: 'DESARROLLO MORAL',
       assetPath: 'assets/images/personajes/nino_estrellitas.png',
-      descripcionDemo: 'Kohlberg te ubicaría en la etapa del buen chico: esquivaste cada fricción para conservar la aprobación de la mesa. Tu neutralidad fue puro cálculo.',
+      descripcionDemo: 'Kohlberg te ubicaría en la etapa de la conducta ejemplar: esquivaste cada fricción para conservar la aprobación de la mesa. Tu neutralidad fue puro cálculo.',
     ),
     'arquitecto_coartadas': CharacterArchetype(
       id: 'arquitecto_coartadas',
-      titulo: 'EL ARQUITECTO DE COARTADAS',
+      titulo: 'ARQUITECTO DE COARTADAS',
       filosofo: 'BANDURA',
       marcoTeorico: 'DESCONEXIÓN MORAL',
       assetPath: 'assets/images/personajes/arquitecto_coartadas.png',
@@ -136,7 +136,7 @@ class DiagnosisCatalog {
     ),
     'principe_sombras': CharacterArchetype(
       id: 'principe_sombras',
-      titulo: 'EL PRÍNCIPE DE LAS SOMBRAS',
+      titulo: 'SOMBRA DEL ESTRADO',
       filosofo: 'MAQUIAVELO',
       marcoTeorico: 'REALISMO POLÍTICO',
       assetPath: 'assets/images/personajes/principe_sombras.png',
@@ -144,7 +144,7 @@ class DiagnosisCatalog {
     ),
     'cinico_barril': CharacterArchetype(
       id: 'cinico_barril',
-      titulo: 'EL CÍNICO DEL BARRIL',
+      titulo: 'CÍNICO DEL BARRIL',
       filosofo: 'DIÓGENES',
       marcoTeorico: 'CINISMO',
       assetPath: 'assets/images/personajes/cinico_barril.png',
