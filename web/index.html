@@ -18,19 +18,30 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="Absurd APP: únete a una sala con tu PIN.">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="absurd_app">
+  <meta name="apple-mobile-web-app-title" content="Absurd APP">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>absurd_app</title>
+  <title>Absurd APP</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    /* Evita el menú de copiar/lupa de Safari en iOS al mantener pulsada
+       la HoldToRevealCard, y el rebote/recarga por overscroll. */
+    html, body {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      overscroll-behavior: none;
+    }
+  </style>
 </head>
 <body>
   <!--

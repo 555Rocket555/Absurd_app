@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_colors.dart';
@@ -14,10 +15,24 @@ import 'widgets/collage_pensadores.dart';
 /// (encima del logo, entre logo y botones, y entre botones y enlaces) con un
 /// reparto fijo de [CollageHome]: sin sorteos, timers ni animación de
 /// entrada, así que todo aparece en el primer frame.
+///
+/// Con [soloUnirse] (por defecto en la compilación web) la pantalla funciona
+/// como cliente invitado: oculta *Crear Sala*, deja *Unirse a Sala* como
+/// acción principal y explica que las salas se crean desde Android.
 class HomeScreen extends StatelessWidget {
   final LobbyController controller;
 
-  const HomeScreen({super.key, required this.controller});
+  /// Solo permite unirse a salas existentes (sin crear ni ser anfitrión).
+  final bool soloUnirse;
+
+  const HomeScreen({
+    super.key,
+    required this.controller,
+    this.soloUnirse = kIsWeb,
+  });
+
+  static const String notaSoloUnirse =
+      'Para crear una sala usa la app de Android; aquí puedes unirte con tu PIN.';
 
   static const EdgeInsets _margenContenido = EdgeInsets.symmetric(
     horizontal: 24,
@@ -51,31 +66,43 @@ class HomeScreen extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    BrutalistButton(
-                      label: 'Crear Sala',
-                      isPrimary: true,
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                HostSetupScreen(controller: controller),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    BrutalistButton(
-                      label: 'Unirse a Sala',
-                      isPrimary: false,
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                PlayerJoinScreen(controller: controller),
-                          ),
-                        );
-                      },
-                    ),
+                    if (soloUnirse) ...[
+                      BrutalistButton(
+                        label: 'Unirse a Sala',
+                        isPrimary: true,
+                        onPressed: () => _abrirUnirse(context),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        notaSoloUnirse,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.3,
+                          color: AppColors.obsidian.withValues(alpha: 0.75),
+                        ),
+                      ),
+                    ] else ...[
+                      BrutalistButton(
+                        label: 'Crear Sala',
+                        isPrimary: true,
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  HostSetupScreen(controller: controller),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      BrutalistButton(
+                        label: 'Unirse a Sala',
+                        isPrimary: false,
+                        onPressed: () => _abrirUnirse(context),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -117,6 +144,14 @@ class HomeScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  void _abrirUnirse(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PlayerJoinScreen(controller: controller),
       ),
     );
   }

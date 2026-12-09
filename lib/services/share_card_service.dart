@@ -1,7 +1,7 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
@@ -40,20 +40,30 @@ class ShareCardService {
 
   /// Escribe el PNG en el directorio temporal y abre la hoja nativa de
   /// compartir. Devuelve `true` si el usuario eligió un destino.
+  ///
+  /// En web no hay sistema de archivos: el PNG se comparte desde memoria con
+  /// `XFile.fromData` (Web Share API o descarga, según el navegador).
   static Future<bool> compartirPng(
     Uint8List bytes, {
     required String nombreArchivo,
     String? texto,
   }) async {
-    final dir = await getTemporaryDirectory();
-    final archivo = File('${dir.path}/$nombreArchivo.png');
-    await archivo.writeAsBytes(bytes, flush: true);
+    final XFile archivo;
+    if (kIsWeb) {
+      archivo = XFile.fromData(
+        bytes,
+        mimeType: 'image/png',
+        name: 'absurd_diagnostico.png',
+      );
+    } else {
+      final dir = await getTemporaryDirectory();
+      final ruta = '${dir.path}/$nombreArchivo.png';
+      await File(ruta).writeAsBytes(bytes, flush: true);
+      archivo = XFile(ruta, mimeType: 'image/png');
+    }
 
     final resultado = await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(archivo.path, mimeType: 'image/png')],
-        text: texto,
-      ),
+      ShareParams(files: [archivo], text: texto),
     );
     return resultado.status == ShareResultStatus.success;
   }

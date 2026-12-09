@@ -247,10 +247,15 @@ class _RespuestaRemota {
 /// con la respuesta del banco local (útil en pruebas y modo offline: quien
 /// encadene con `.then` recibe el resultado en el mismo frame).
 class LlmGameMasterService {
-  static const String _groqApiKey = String.fromEnvironment('GROQ_API_KEY');
-  static const String _openRouterApiKey = String.fromEnvironment(
-    'OPENROUTER_API_KEY',
-  );
+  // En web las claves se ignoran siempre: la web solo es cliente invitado
+  // (nunca llama al LLM) y `kIsWeb` es constante, así que aunque se compile
+  // con `--dart-define-from-file=env.json` las claves no llegan al JS.
+  static const String _groqApiKey = kIsWeb
+      ? ''
+      : String.fromEnvironment('GROQ_API_KEY');
+  static const String _openRouterApiKey = kIsWeb
+      ? ''
+      : String.fromEnvironment('OPENROUTER_API_KEY');
 
   static const String _groqUrl =
       'https://api.groq.com/openai/v1/chat/completions';

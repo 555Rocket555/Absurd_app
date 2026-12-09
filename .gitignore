@@ -53,3 +53,6 @@ env.json
 /android/app/google-services.json
 # Credenciales locales de Firebase (Android)
 android/app/google-services.json
+
+# Caché de despliegue de Firebase Hosting
+.firebase/
