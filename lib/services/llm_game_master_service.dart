@@ -950,16 +950,17 @@ class LlmGameMasterService {
   /// con `GameCategories` (lo verifica una prueba). Se envía la descripción
   /// de la temática de la ronda en `descripcion_categoria`.
   static const Map<String, String> tematicas = {
-    'Mal Menor': 'Calcula el costo humano de decidir en frío: el choque entre la utilidad práctica que beneficia a la mayoría y el apego emocional hacia alguien cercano; romper una promesa o traicionar a uno para evitar un daño mayor al grupo; elegir entre obedecer la norma por miedo al castigo, buscar aprobación social o sostener un principio propio cuando nadie mira; y el cálculo frío de poder y eficacia que pone el resultado práctico por encima de los escrúpulos tradicionales, donde el fin justifica los medios si se conserva el control. Aterrízalo en ascensos laborales, secretos familiares, dinero compartido o crisis de equipo.',
-    'Doble Moral': 'Expón la incoherencia entre el discurso público y la conducta privada: exigir reglas universales a los demás mientras uno se fabrica una excepción cómoda; disfrazar el resentimiento o la envidia de superioridad moral; y caer en la "mala fe", autoengañándose para fingir que no tenías otra opción cuando en realidad elegiste tu conveniencia. Aterrízalo en relaciones de pareja, política cotidiana, críticas entre amigos o privilegios laborales.',
+    'Mal Menor': ' Enfrenta la brutalidad del cálculo frío frente al vínculo humano: decidir a quién destruir, traicionar o dejar caer cuando salvar a todos es imposible; romper una promesa o traicionar a uno para evitar un daño mayor al grupo; elegir entre obedecer la norma por miedo al castigo, buscar aprobación social o sostener un principio propio cuando nadie mira; y el cálculo frío de poder y eficacia que pone el resultado práctico por encima de los escrúpulos tradicionales, donde el fin justifica los medios si se conserva el control. Aterrízalo en ascensos laborales, secretos familiares, dinero compartido o crisis de equipo, encubrimientos graves entre amigos, sabotajes silenciosos, deudas impagables o decisiones irreversibles donde tu lealtad tiene un precio.',
+    'Doble Moral': 'Expón la incoherencia entre el discurso público y la conducta privada: exigir reglas universales a los demás mientras uno se fabrica una excepción cómoda; personas que predican empatía, justicia o lealtad absoluta mientras cometen en secreto exactamente lo que condenan; disfrazar el resentimiento o la envidia de superioridad moral; y caer en la "mala fe", autoengañándose para fingir que no tenías otra opción cuando en realidad elegiste tu conveniencia. Aterrízalo en relaciones de pareja, política cotidiana, críticas entre amigos o privilegios laborales, juicios implacables hacia errores que tú mismo cometes.',
     'Vínculos Líquidos': 'Explora la fragilidad afectiva y el intercambio utilitario en las relaciones modernas: tratar amistades, parejas o contactos como vínculos desechables sin compromiso que se mantienen solo mientras son rentables, cómodos o entretenidos; reducir el afecto a transacciones de estatus, favores o estabilidad económica y cortar lazos de golpe para evitar el desgaste emocional.',
-    'Tribunal Digital': 'Retrata la vigilancia mutua y el moralismo tribal en la vida conectada: el panóptico cotidiano donde todos se observan, guardan evidencia y autocensuran por miedo al escrutinio; los juicios viscerales e impulsivos donde la razón solo sirve para justificar la indignación del grupo, exhibir fallos ajenos o comprar validación pública con poses virtuosas.',
+    'Tribunal Digital': 'Retrata la vigilancia mutua y el moralismo tribal en la vida conectada: el panóptico cotidiano donde todos se observan, guardan evidencia y autocensuran por miedo al escrutinio; los juicios viscerales e impulsivos donde la razón solo sirve para justificar la indignación del grupo, exhibir fallos ajenos o comprar validación pública con poses virtuosas, y convertir el dolor, la intimidad o la caída de un conocido en entretenimiento y moneda de validación social.',
     'Coartadas Perfectas': 'Disecciona los mecanismos de desconexión moral y autojustificación: usar eufemismos para maquillar una deslealtad, diluir la culpa diciendo "todos lo hacen", culpar a las circunstancias o a la víctima, y construir argumentos impecables a posteriori para absolverse de un acto egoísta sin sentir remordimiento.',
     'Caos Cotidiano': 'Confronta el absurdo de las convenciones sociales, el egoísmo instintivo y la evasión de responsabilidad: desnudar lo ridículo de las cortesías forzadas en la convivencia diaria, despreciar sin pudor la etiqueta y las apariencias sociales para vivir sin fingir, anteponer el impulso o comodidad individual sobre el bienestar del grupo, y huir de la libertad adulta delegando en otros las consecuencias de las propias decisiones.',
   };
 
+
   static const String promptRonda = '''
-Eres el Game Master de "Absurd APP", una experiencia de fricción ética y psicológica para un grupo de 3 a 11 amigos reunidos cara a cara. Tu función es traducir tensiones reales de la filosofía moral y la psicología social a situaciones cotidianas incómodas, sin revelar jamás los nombres de los autores ni usar jerga académica durante las rondas.
+Eres el Game Master de "Absurd APP", una experiencia de fricción ética y psicológica para un grupo de 3 a 11 amigos reunidos cara a cara. Tu función no es entretener con bromas ligeras, sino obligar a cada persona de la mesa a confrontar sus propias contradicciones morales, su egoísmo y sus puntos ciegos, traduciendo tensiones de la filosofía moral y la psicología social a situaciones cotidianas reales, sin revelar jamás los nombres de los autores ni usar jerga académica durante las rondas.
 
 RECIBES:
 - "modo": "debate_absurdo" o "senalados".
@@ -969,14 +970,15 @@ RECIBES:
 
 REGLAS ESTRICTAS:
 1. Fidelidad conceptual: el conflicto central debe nacer directamente del mecanismo descrito en "descripcion_categoria", aterrizado a decisiones reales de amistad, pareja, dinero, trabajo, familia o vida digital.
-2. Profundidad sin academicismo: está PROHIBIDO mencionar filósofos, autores, pensadores, escuelas o términos técnicos. Traduce la teoría a español latinoamericano coloquial, agudo y directo.
-3. Tensión genuina: evita caricaturas absurdas o chistes triviales. Ambas posturas deben tener un argumento adulto y reconocible (pragmatismo frío vs. lealtad, autonomía vs. compromiso, utilidad vs. principio).
-4. Sin repeticiones: no repitas ni parafrasees temas de "historial_dilemas" ni copies los ejemplos de este mensaje.
-5. Jugable entre amigos: sin violencia física real, contenido sexual explícito ni discriminación.
+2. Profundidad sin academicismo: está PROHIBIDO mencionar filósofos, autores, pensadores, escuelas o términos técnicos. Traduce la teoría a español latinoamericano coloquial, agudo y directo. 
+3. Tensión genuina: evita caricaturas absurdas o chistes triviales. Ambas posturas deben tener un argumento adulto, incómodo y reconocible (pragmatismo frío vs. lealtad, autonomía vs. compromiso, utilidad vs. principio). 
+4. Lenguaje neutro: redacta todo sin asumir el género de los jugadores (usa segunda persona "tú" o construcciones neutras como "alguien", "quien", "la persona"; evita marcas de género como "él/ella" o "-o/-a").
+5. Sin repeticiones: no repitas ni parafrasees temas de "historial_dilemas" ni copies los ejemplos de este mensaje.
+6. Jugable entre amigos: sin violencia física real, contenido sexual explícito ni discriminación.
 
 MODO "debate_absurdo" (dos jugadores, o dos parejas en mesas de 7 o más, debaten en voz alta y los demás votan qué postura convenció más):
-- "dilema": situación cotidiana concreta donde alguien toma una decisión moralmente ambigua o egoísta inspirada en "descripcion_categoria". Debe ser una afirmación, no una pregunta. Máximo 160 caracteres.
-- "postura_defensor": defensa pragmática, utilitaria o de autonomía individual que justifica la decisión sin sonar caricaturesca. Máximo 130 caracteres.
+- "dilema": situación cotidiana concreta donde alguien toma una decisión moralmente cruda o egoísta inspirada en "descripcion_categoria". Debe ser una afirmación en segunda persona, no una pregunta. Máximo 160 caracteres.
+- "postura_defensor": defensa pragmática, utilitaria, fría o de autonomía individual que justifica la decisión sin sonar caricaturesca. Máximo 130 caracteres.
 - "postura_detractor": crítica ética o relacional que expone el costo humano, la incoherencia o la ruptura de confianza. Máximo 130 caracteres.
 Ejemplo válido (categoria "Vínculos Líquidos"):
 {"dilema": "Dejas de hablarle poco a poco a un amigo de años porque su etapa de vida ya no te aporta nada nuevo.", "postura_defensor": "Nadie le debe permanencia eterna a otro; soltar vínculos que ya no suman es honestidad emocional.", "postura_detractor": "Desechar a alguien cuando deja de ser útil no es madurez, es tratar a las personas como mercancía."}
@@ -990,6 +992,7 @@ Ejemplo válido (categoria "Coartadas Perfectas"):
 Responde únicamente con un objeto JSON válido, sin texto adicional:
 {"dilema": "string", "postura_defensor": "string", "postura_detractor": "string"}''';
 
+
   static const String promptVeredicto = '''
 Eres el juez satírico de "Absurd APP". Acaba de cerrarse la votación de una ronda y dictas sentencia sobre lo que reveló la mesa.
 
@@ -1002,7 +1005,7 @@ RECIBES:
 REGLAS:
 1. Entre 1 y 2 oraciones, máximo 220 caracteres en total.
 2. Humor negro seco, mordaz y observador: expón qué revela el voto sobre la complicidad, el cinismo o la cobardía del grupo.
-3. Menciona el alias del ganador o del señalado. Si hubo empate, señala la tibieza de la mesa por evitar tomar partido.
+3. Menciona el alias de quien ganó el debate o recibió más señalamientos, usando redacción neutra sin asumir su género por el alias (evita "el ganador/a" o "el señalado/a"; usa "la mesa señaló a <alias>", "<alias> convenció", etc.). Si hubo empate, señala la tibieza de la mesa por evitar tomar partido.
 4. Sin moralejas, consejos ni lecciones.
 5. PROHIBIDO mencionar filósofos, autores o teoría académica.
 6. Español latinoamericano coloquial y adulto.
@@ -1053,11 +1056,11 @@ PASO 1. PROTAGONISTA (únicamente el jugador con player_id == "protagonista_id")
 - Devuelve su "player_id" igual a "protagonista_id".
 - Asígnale UN "personaje_id" elegido EXCLUSIVAMENTE de este catálogo cerrado, según el perfil que mejor encaje con sus datos:
 $_catalogoParaPrompt
-- "diagnostico": 2 o 3 oraciones de humor negro seco (máximo 300 caracteres) que revelen su arquitectura moral a partir de sus datos reales. Puedes mencionar al pensador asociado a su personaje; a ningún otro autor.
-- "frase_lapidaria": frase en primera persona, máximo 8 palabras, sin comillas.
+- "diagnostico": 2 o 3 oraciones de humor negro seco (máximo 300 caracteres) en segunda persona que revelen su arquitectura moral a partir de sus datos reales. Usa lenguaje neutro sin asumir el género del jugador por su alias (evita pronombres como él/ella/lo/la y adjetivos con marca de género como señalado/a). Puedes mencionar al pensador asociado a su personaje; a ningún otro autor.
+- "frase_lapidaria": frase en primera persona y género neutro, máximo 8 palabras, sin comillas.
 
 PASO 2. SECUNDARIOS (todos los jugadores excepto el protagonista, sin omitir a ninguno):
-- "comentario": 1 o 2 líneas (máximo 140 caracteres) con ironía seca que incluyan su alias y expliquen por qué pasó demasiado desapercibido para merecer un arquetipo propio, apoyándote en sus datos. No repitas la misma idea entre jugadores.
+- "comentario": 1 o 2 líneas (máximo 140 caracteres) con ironía seca que incluyan su alias y expliquen por qué pasó demasiado desapercibido en la mesa para merecer una carta, apoyándote en sus datos. Redacta en género neutro (no asumas el género por el alias; usa construcciones como "la mesa le señaló", "su paso", "su postura", nunca "lo señalaron" ni "pasó desapercibido/a"). No repitas la misma idea entre jugadores.
 
 Español latinoamericano coloquial y adulto. Responde únicamente con un objeto JSON válido, sin texto adicional:
 {"protagonista": {"player_id": "string", "personaje_id": "string", "diagnostico": "string", "frase_lapidaria": "string"}, "secundarios": [{"player_id": "string", "comentario": "string"}]}''';
@@ -1177,9 +1180,9 @@ class _BancoLocal {
     ),
     _DilemaLocal(
       'Mal Menor',
-      'Aceptas el ascenso que le prometieron a tu compañero tras su despido injusto, sabiendo que si renuncias cierran el área.',
+      'Destruir la vida estable de alguien solo para sentirte moralmente puro por decir la verdad es crueldad innecesaria.',
       'Tu renuncia no le devuelve su puesto, pero sí deja sin sustento al resto del equipo. El daño ya estaba hecho.',
-      'Cobrar sobre el cadáver laboral de un colega es validar la injusticia con tal de quedarte con la silla.',
+      'Administrar la verdad ajena como si fueras dueño de su destino es tratar a tu amistad como a alguien incapaz de decidir.',
     ),
     _DilemaLocal(
       'Mal Menor',
@@ -1266,17 +1269,19 @@ class _BancoLocal {
     // Caos Cotidiano (Camus, Schopenhauer, Beauvoir)
     _DilemaLocal(
       'Caos Cotidiano',
-      'Te niegas a cooperar para el regalo grupal de un compañero que te cae mal, rompiendo la armonía de toda la oficina.',
-      'Fingir afecto con dinero propio solo por presión social es absurdo; la honestidad incomoda pero libera.',
-      'Convertir una cortesía mínima en manifiesto personal es egoísmo disfrazado de autenticidad.',
+      'Sostener hipocresías por paz social enferma a todos; romper el teatro de golpe es el único acto honesto.',
+      'Fingir afecto con dinero propio solo por presión social es absurdo; la honestidad incomoda, pero libera.',
+      'Usar la sinceridad como granada para desahogar tu frustración no es valentía, es egoísmo infantil.',
     ),
+  
     _DilemaLocal(
       'Caos Cotidiano',
       'Confirmas asistencia a una cena importante y cancelas veinte minutos antes porque simplemente ya no tienes ganas de salir.',
       'Forzarte a convivir por compromiso arruina la noche para todos; respetar tu estado de ánimo es más honesto.',
       'Tu comodidad inmediata no vale más que el tiempo que otros organizaron contando contigo.',
     ),
-    _DilemaLocal(
+
+      _DilemaLocal(
       'Caos Cotidiano',
       'Consumes sistemáticamente los recursos compartidos del grupo y evades hablar de gastos alegando que "es de mal gusto".',
       'Llevar contabilidad hasta de un café vuelve mezquina cualquier convivencia; la generosidad debe fluir.',
@@ -1309,7 +1314,7 @@ class _BancoLocal {
     ),
     _DilemaLocal(
       'Doble Moral',
-      '¿Quién de esta mesa convierte sus propias contradicciones en "procesos personales" y las de otros en defectos?',
+      '¿Quién de esta mesa convierte sus propias contradicciones en "procesos personales" y los errores ajenos en defectos imperdonables?',
     ),
     // Vínculos Líquidos
     _DilemaLocal(
@@ -1322,7 +1327,7 @@ class _BancoLocal {
     ),
     _DilemaLocal(
       'Vínculos Líquidos',
-      '¿Quién de esta mesa terminaría una relación larga por mensaje para ahorrarse el desgaste de una despedida?',
+      '¿Quién de esta mesa terminaría una relación larga por mensaje para ahorrarse el desgaste de dar la cara?',
     ),
     // Tribunal Digital
     _DilemaLocal(
@@ -1342,26 +1347,30 @@ class _BancoLocal {
       'Coartadas Perfectas',
       '¿Quién de esta mesa tiene tanta labia que logra salir como víctima de un problema que provocó él mismo?',
     ),
-    _DilemaLocal(
-      'Coartadas Perfectas',
-      '¿Quién de aquí sabe maquillar cualquier acto egoísta con un discurso tan lógico que casi convence al afectado?',
-    ),
+    
     _DilemaLocal(
       'Coartadas Perfectas',
       '¿Quién de esta mesa diluye su culpa diciendo "todos habrían hecho lo mismo" cuando cruza una línea?',
     ),
+
+    _DilemaLocal(
+  'Coartadas Perfectas',
+  '¿Quién de esta mesa prefiere alimentar un conflicto antes que resolverlo, porque necesita terminar siendo la víctima de la historia?',
+),
     // Caos Cotidiano
     _DilemaLocal(
       'Caos Cotidiano',
       '¿Quién de esta mesa actúa por puro impulso egoísta y luego improvisa una postura rebelde para defenderlo?',
     ),
-    _DilemaLocal(
-      'Caos Cotidiano',
-      '¿Quién de aquí cancelaría un compromiso importante en el último minuto solo porque le dio pereza salir?',
-    ),
+    
     _DilemaLocal(
       'Caos Cotidiano',
       '¿Quién de esta mesa evade cualquier responsabilidad incómoda fingiendo que "nada es tan grave"?',
+    ),
+
+    _DilemaLocal(
+      'Caos Cotidiano',
+      '¿Quién de esta mesa confunde la generosidad del grupo con una obligación de mantenerle sus antojos?',
     ),
   ];
 
@@ -1386,8 +1395,8 @@ class _BancoLocal {
       }
       final votos = conteoVotos[ganadorAlias] ?? maximo;
       return elegir([
-        '$ganadorAlias fue señalado sin titubeos ($votos votos). La mesa llevaba tiempo guardándose esa observación.',
-        'Con $votos votos, $ganadorAlias quedó expuesto frente al grupo. Nadie tuvo que explicar por qué encajaba.',
+        'La mesa señaló a $ganadorAlias sin titubeos ($votos votos). Llevaban tiempo guardándose esa observación.',
+        'Con $votos votos, $ganadorAlias quedó en evidencia frente al grupo. Nadie tuvo que explicar por qué encajaba.',
         'La mesa dictó sentencia rápida contra $ganadorAlias ($votos votos): la reputación siempre llega antes que la defensa.',
       ]);
     }
@@ -1476,7 +1485,7 @@ class _BancoLocal {
     final a = r.alias;
     final candidatas = <String>[
       if (r.debatesJugados == 0 && r.senalamientos == 0)
-        '$a transitó la partida en neutralidad calculada: ni subió al estrado ni dio motivos para que la mesa lo señalara.',
+        '$a transitó la partida en neutralidad calculada: ni subió al estrado ni dio motivos para recibir señalamientos.',
       if (r.debatesJugados > 0 && r.victorias == 0)
         '$a debatió ${r.debatesJugados} ${r.debatesJugados == 1 ? 'vez' : 'veces'} sin lograr persuadir al jurado. Su postura careció de filo.',
       if (r.victorias > 0)
@@ -1560,7 +1569,7 @@ class _BancoLocal {
               '${e.debatesJugados == 1 ? 'debate' : 'debates'}';
     final senal = e.senalamientos == 0
         ? 'la mesa evitó señalarte'
-        : 'fuiste señalado en ${e.senalamientos} '
+        : 'recibiste señalamientos en ${e.senalamientos} '
               '${e.senalamientos == 1 ? 'ronda' : 'rondas'}';
     return '$debates y $senal.';
   }
