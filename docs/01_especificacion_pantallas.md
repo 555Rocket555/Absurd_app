@@ -337,7 +337,7 @@ La pantalla de carga dura como mínimo 1.2 s aunque la respuesta llegue antes. E
 Carta TCG editorial con **tamaño de diseño fijo 320 × 540** (la pantalla la escala; la exportación es idéntica en todo dispositivo). `BrutalistCard` `Cream` con radio 18 y sombra geométrica `(4, 4)`.
 1. **Cabecera:** alias en 22 px negrita + píldora `Obsidian` con el autor (`SARTRE`). Debajo, `N.º 042` y píldora `Lavender` con la rareza (`RARO` / `ÉPICO` / `LEGENDARIO`).
 2. **Marco de ilustración** (`Expanded`, absorbe el alto sobrante): contenedor `Lavender` con borde `Obsidian` de 2.5 px y radio 12 con el PNG de `assets/images/personajes/<personaje_id>.png` (`BoxFit.contain`). En su base, franja `Obsidian` con el marco teórico en `Cream` (`EXISTENCIALISMO`).
-3. **Título del arquetipo:** 23 px, hasta 2 líneas (*"EL ABOGADO DEL DIABLO"*).
+3. **Título del arquetipo:** 23 px, hasta 2 líneas (*"ABOGADO DEL DIABLO"*; los títulos van sin artículo para no asumir género).
 4. **Autopsia:** etiqueta `AUTOPSIA` + análisis satírico (hasta 6 líneas) y la **frase lapidaria** en cursiva negrita.
 5. **Métricas:** tres casillas con borde: `DEBATES` (`ganados/jugados`), `SEÑALADO` y `COHERENCIA` (`%`, destacada en `Obsidian`).
 6. **Pie:** filete `Obsidian` de 2 px y sello `ABSURD APP • EXPEDIENTE MORAL`.

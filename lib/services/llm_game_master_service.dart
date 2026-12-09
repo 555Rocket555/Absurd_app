@@ -950,14 +950,13 @@ class LlmGameMasterService {
   /// con `GameCategories` (lo verifica una prueba). Se envía la descripción
   /// de la temática de la ronda en `descripcion_categoria`.
   static const Map<String, String> tematicas = {
-    'Mal Menor': ' Enfrenta la brutalidad del cálculo frío frente al vínculo humano: decidir a quién destruir, traicionar o dejar caer cuando salvar a todos es imposible; romper una promesa o traicionar a uno para evitar un daño mayor al grupo; elegir entre obedecer la norma por miedo al castigo, buscar aprobación social o sostener un principio propio cuando nadie mira; y el cálculo frío de poder y eficacia que pone el resultado práctico por encima de los escrúpulos tradicionales, donde el fin justifica los medios si se conserva el control. Aterrízalo en ascensos laborales, secretos familiares, dinero compartido o crisis de equipo, encubrimientos graves entre amigos, sabotajes silenciosos, deudas impagables o decisiones irreversibles donde tu lealtad tiene un precio.',
+    'Mal Menor': 'Enfrenta la brutalidad del cálculo frío frente al vínculo humano: decidir a quién destruir, traicionar o dejar caer cuando salvar a todos es imposible; romper una promesa o traicionar a uno para evitar un daño mayor al grupo; elegir entre obedecer la norma por miedo al castigo, buscar aprobación social o sostener un principio propio cuando nadie mira; y el cálculo frío de poder y eficacia que pone el resultado práctico por encima de los escrúpulos tradicionales, donde el fin justifica los medios si se conserva el control. Aterrízalo en ascensos laborales, secretos familiares, dinero compartido o crisis de equipo, encubrimientos graves entre amigos, sabotajes silenciosos, deudas impagables o decisiones irreversibles donde tu lealtad tiene un precio.',
     'Doble Moral': 'Expón la incoherencia entre el discurso público y la conducta privada: exigir reglas universales a los demás mientras uno se fabrica una excepción cómoda; personas que predican empatía, justicia o lealtad absoluta mientras cometen en secreto exactamente lo que condenan; disfrazar el resentimiento o la envidia de superioridad moral; y caer en la "mala fe", autoengañándose para fingir que no tenías otra opción cuando en realidad elegiste tu conveniencia. Aterrízalo en relaciones de pareja, política cotidiana, críticas entre amigos o privilegios laborales, juicios implacables hacia errores que tú mismo cometes.',
     'Vínculos Líquidos': 'Explora la fragilidad afectiva y el intercambio utilitario en las relaciones modernas: tratar amistades, parejas o contactos como vínculos desechables sin compromiso que se mantienen solo mientras son rentables, cómodos o entretenidos; reducir el afecto a transacciones de estatus, favores o estabilidad económica y cortar lazos de golpe para evitar el desgaste emocional.',
     'Tribunal Digital': 'Retrata la vigilancia mutua y el moralismo tribal en la vida conectada: el panóptico cotidiano donde todos se observan, guardan evidencia y autocensuran por miedo al escrutinio; los juicios viscerales e impulsivos donde la razón solo sirve para justificar la indignación del grupo, exhibir fallos ajenos o comprar validación pública con poses virtuosas, y convertir el dolor, la intimidad o la caída de un conocido en entretenimiento y moneda de validación social.',
     'Coartadas Perfectas': 'Disecciona los mecanismos de desconexión moral y autojustificación: usar eufemismos para maquillar una deslealtad, diluir la culpa diciendo "todos lo hacen", culpar a las circunstancias o a la víctima, y construir argumentos impecables a posteriori para absolverse de un acto egoísta sin sentir remordimiento.',
     'Caos Cotidiano': 'Confronta el absurdo de las convenciones sociales, el egoísmo instintivo y la evasión de responsabilidad: desnudar lo ridículo de las cortesías forzadas en la convivencia diaria, despreciar sin pudor la etiqueta y las apariencias sociales para vivir sin fingir, anteponer el impulso o comodidad individual sobre el bienestar del grupo, y huir de la libertad adulta delegando en otros las consecuencias de las propias decisiones.',
   };
-
 
   static const String promptRonda = '''
 Eres el Game Master de "Absurd APP", una experiencia de fricción ética y psicológica para un grupo de 3 a 11 amigos reunidos cara a cara. Tu función no es entretener con bromas ligeras, sino obligar a cada persona de la mesa a confrontar sus propias contradicciones morales, su egoísmo y sus puntos ciegos, traduciendo tensiones de la filosofía moral y la psicología social a situaciones cotidianas reales, sin revelar jamás los nombres de los autores ni usar jerga académica durante las rondas.
@@ -970,28 +969,27 @@ RECIBES:
 
 REGLAS ESTRICTAS:
 1. Fidelidad conceptual: el conflicto central debe nacer directamente del mecanismo descrito en "descripcion_categoria", aterrizado a decisiones reales de amistad, pareja, dinero, trabajo, familia o vida digital.
-2. Profundidad sin academicismo: está PROHIBIDO mencionar filósofos, autores, pensadores, escuelas o términos técnicos. Traduce la teoría a español latinoamericano coloquial, agudo y directo. 
-3. Tensión genuina: evita caricaturas absurdas o chistes triviales. Ambas posturas deben tener un argumento adulto, incómodo y reconocible (pragmatismo frío vs. lealtad, autonomía vs. compromiso, utilidad vs. principio). 
+2. Profundidad sin academicismo: está PROHIBIDO mencionar filósofos, autores, pensadores, escuelas o términos técnicos. Traduce la teoría a español latinoamericano coloquial, agudo y directo.
+3. Tensión genuina: evita caricaturas absurdas o chistes triviales. Ambas posturas deben tener un argumento adulto, incómodo y reconocible (pragmatismo frío vs. lealtad, autonomía vs. compromiso, utilidad vs. principio).
 4. Lenguaje neutro: redacta todo sin asumir el género de los jugadores (usa segunda persona "tú" o construcciones neutras como "alguien", "quien", "la persona"; evita marcas de género como "él/ella" o "-o/-a").
 5. Sin repeticiones: no repitas ni parafrasees temas de "historial_dilemas" ni copies los ejemplos de este mensaje.
 6. Jugable entre amigos: sin violencia física real, contenido sexual explícito ni discriminación.
 
 MODO "debate_absurdo" (dos jugadores, o dos parejas en mesas de 7 o más, debaten en voz alta y los demás votan qué postura convenció más):
-- "dilema": situación cotidiana concreta donde alguien toma una decisión moralmente cruda o egoísta inspirada en "descripcion_categoria". Debe ser una afirmación en segunda persona, no una pregunta. Máximo 160 caracteres.
+- "dilema": situación cotidiana concreta donde alguien toma una decisión moralmente cruda o egoísta inspirada en "descripcion_categoria", con consecuencias reales para alguien cercano. Debe ser una afirmación en segunda persona, no una pregunta. Máximo 160 caracteres.
 - "postura_defensor": defensa pragmática, utilitaria, fría o de autonomía individual que justifica la decisión sin sonar caricaturesca. Máximo 130 caracteres.
 - "postura_detractor": crítica ética o relacional que expone el costo humano, la incoherencia o la ruptura de confianza. Máximo 130 caracteres.
 Ejemplo válido (categoria "Vínculos Líquidos"):
-{"dilema": "Dejas de hablarle poco a poco a un amigo de años porque su etapa de vida ya no te aporta nada nuevo.", "postura_defensor": "Nadie le debe permanencia eterna a otro; soltar vínculos que ya no suman es honestidad emocional.", "postura_detractor": "Desechar a alguien cuando deja de ser útil no es madurez, es tratar a las personas como mercancía."}
+{"dilema": "Cortas contacto con tu amistad más cercana justo cuando atraviesa una depresión grave porque sientes que está drenando tu energía.", "postura_defensor": "No eres terapeuta de nadie; salvar tu propia salud mental antes de hundirte con otra persona es supervivencia.", "postura_detractor": "Abandonar a alguien cuando deja de ser divertido demuestra que nunca fue afecto, sino mero consumo emocional."}
 
 MODO "senalados" (los jugadores votan en secreto a cuál de los presentes le queda mejor la pregunta):
 - "dilema": pregunta directa de observación psicológica dirigida al grupo presente. Debe iniciar con "¿Quién de esta mesa...", "¿Quién de aquí...", "¿Quién de ustedes...", "¿Quién del grupo...", "¿Quién en esta mesa...", "¿A quién de..." o "¿Quién sería capaz...", terminar con "?" y exponer un mecanismo de autoengaño, conveniencia o reacción moral alineado con "descripcion_categoria". Máximo 150 caracteres. Prohibido plantear dilemas hipotéticos impersonales ("¿Qué harías si...?", "¿Está bien...?", "¿Es correcto...?", "¿Crees que...?", "¿Alguna vez...?").
 - "postura_defensor": "" y "postura_detractor": "" (cadenas vacías).
 Ejemplo válido (categoria "Coartadas Perfectas"):
-{"dilema": "¿Quién de ustedes es capaz de justificar cualquier error propio hasta convencer a los demás de que fue culpa de las circunstancias?", "postura_defensor": "", "postura_detractor": ""}
+{"dilema": "¿Quién de ustedes tiene tal habilidad para reescribir la historia que logra hacer sentir culpable a la persona a quien traicionó?", "postura_defensor": "", "postura_detractor": ""}
 
 Responde únicamente con un objeto JSON válido, sin texto adicional:
 {"dilema": "string", "postura_defensor": "string", "postura_detractor": "string"}''';
-
 
   static const String promptVeredicto = '''
 Eres el juez satírico de "Absurd APP". Acaba de cerrarse la votación de una ronda y dictas sentencia sobre lo que reveló la mesa.
@@ -1032,7 +1030,7 @@ Responde únicamente con un objeto JSON válido, sin texto adicional:
         'resuelve dilemas de daño inevitable sin culpa ni vacilación emocional',
     'tribalista_incondicional': 'prioriza la lealtad al círculo cercano por encima de cualquier coherencia lógica',
     'nino_estrellitas':
-        'mantiene una neutralidad calculada para salir ileso de toda fricción',
+        'mantiene una neutralidad calculada para salir sin rasguños de toda fricción',
     'arquitecto_coartadas': 'acumula señalamientos pero diluye su responsabilidad culpando al contexto',
     'principe_sombras': 'influye en la percepción de la mesa sin exponerse directamente en el estrado',
     'cinico_barril': 'ridiculiza la solemnidad moral de la mesa y aun así capitaliza los votos',
@@ -1180,9 +1178,9 @@ class _BancoLocal {
     ),
     _DilemaLocal(
       'Mal Menor',
-      'Destruir la vida estable de alguien solo para sentirte moralmente puro por decir la verdad es crueldad innecesaria.',
-      'Tu renuncia no le devuelve su puesto, pero sí deja sin sustento al resto del equipo. El daño ya estaba hecho.',
-      'Administrar la verdad ajena como si fueras dueño de su destino es tratar a tu amistad como a alguien incapaz de decidir.',
+      'Descubres que la pareja de tu mejor amistad le engaña y decides callarlo porque destaparlo destruiría la vida estable que tiene.',
+      'Destruir la vida estable de alguien solo para quedar con la conciencia limpia por decir la verdad es crueldad innecesaria.',
+      'Administrar la verdad ajena como si su destino te perteneciera es tratar a tu amistad como a alguien incapaz de decidir.',
     ),
     _DilemaLocal(
       'Mal Menor',
@@ -1258,7 +1256,7 @@ class _BancoLocal {
       'Coartadas Perfectas',
       'Justificas haberte quedado con el crédito de una idea ajena diciendo que "sin tu ejecución nunca habría existido".',
       'Las ideas sueltas no valen nada; quien las aterriza y asume el riesgo merece el reconocimiento.',
-      'Reescribir la historia para sentirte legítimo dueño del trabajo ajeno es robo con buena oratoria.',
+      'Reescribir la historia para adueñarte del trabajo ajeno es robo con buena oratoria.',
     ),
     _DilemaLocal(
       'Coartadas Perfectas',
@@ -1269,11 +1267,11 @@ class _BancoLocal {
     // Caos Cotidiano (Camus, Schopenhauer, Beauvoir)
     _DilemaLocal(
       'Caos Cotidiano',
-      'Sostener hipocresías por paz social enferma a todos; romper el teatro de golpe es el único acto honesto.',
-      'Fingir afecto con dinero propio solo por presión social es absurdo; la honestidad incomoda, pero libera.',
+      'Te niegas a cooperar para el regalo grupal de alguien de la oficina que te cae mal y lo dices en voz alta frente a todo el equipo.',
+      'Sostener hipocresías por paz social enferma a todos; fingir afecto con dinero propio es absurdo y romper el teatro es honesto.',
       'Usar la sinceridad como granada para desahogar tu frustración no es valentía, es egoísmo infantil.',
     ),
-  
+
     _DilemaLocal(
       'Caos Cotidiano',
       'Confirmas asistencia a una cena importante y cancelas veinte minutos antes porque simplemente ya no tienes ganas de salir.',
@@ -1281,7 +1279,7 @@ class _BancoLocal {
       'Tu comodidad inmediata no vale más que el tiempo que otros organizaron contando contigo.',
     ),
 
-      _DilemaLocal(
+    _DilemaLocal(
       'Caos Cotidiano',
       'Consumes sistemáticamente los recursos compartidos del grupo y evades hablar de gastos alegando que "es de mal gusto".',
       'Llevar contabilidad hasta de un café vuelve mezquina cualquier convivencia; la generosidad debe fluir.',
@@ -1345,24 +1343,24 @@ class _BancoLocal {
     // Coartadas Perfectas
     _DilemaLocal(
       'Coartadas Perfectas',
-      '¿Quién de esta mesa tiene tanta labia que logra salir como víctima de un problema que provocó él mismo?',
+      '¿Quién de esta mesa tiene tanta labia que logra salir como víctima de un problema que provocó con sus propias manos?',
     ),
-    
+
     _DilemaLocal(
       'Coartadas Perfectas',
       '¿Quién de esta mesa diluye su culpa diciendo "todos habrían hecho lo mismo" cuando cruza una línea?',
     ),
 
     _DilemaLocal(
-  'Coartadas Perfectas',
-  '¿Quién de esta mesa prefiere alimentar un conflicto antes que resolverlo, porque necesita terminar siendo la víctima de la historia?',
-),
+      'Coartadas Perfectas',
+      '¿Quién de esta mesa prefiere alimentar un conflicto antes que resolverlo, porque necesita terminar siendo la víctima de la historia?',
+    ),
     // Caos Cotidiano
     _DilemaLocal(
       'Caos Cotidiano',
       '¿Quién de esta mesa actúa por puro impulso egoísta y luego improvisa una postura rebelde para defenderlo?',
     ),
-    
+
     _DilemaLocal(
       'Caos Cotidiano',
       '¿Quién de esta mesa evade cualquier responsabilidad incómoda fingiendo que "nada es tan grave"?',

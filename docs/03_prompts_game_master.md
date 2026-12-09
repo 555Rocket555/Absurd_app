@@ -76,11 +76,11 @@ Cada ronda recibe **una sola** temática. `LlmGameMasterService.tematicas` defin
 
 | Temática | Conflicto que exige |
 | :------- | :------------------ |
-| Mal Menor | Calcula el costo humano de decidir en frío: el choque entre la utilidad práctica que beneficia a la mayoría y el apego emocional haEnfrenta la brutalidad del cálculo frío frente al vínculo humano: decidir a quién destruir, traicionar o dejar caer cuando salvar a todos es imposible; romper una promesa o traicionar a uno para evitar un daño mayor al grupo; elegir entre obedecer la norma por miedo al castigo, buscar aprobación social o sostener un principio propio cuando nadie mira; y el cálculo frío de poder y eficacia que pone el resultado práctico por encima de los escrúpulos tradicionales, donde el fin justifica los medios si se conserva el control. Aterrízalo en ascensos laborales, secretos familiares, dinero compartido o crisis de equipo, encubrimientos graves entre amigos, sabotajes silenciosos, deudas impagables o decisiones irreversibles donde tu lealtad tiene un precio. |
-| Doble Moral | EExpón la incoherencia entre el discurso público y la conducta privada: exigir reglas universales a los demás mientras uno se fabrica una excepción cómoda; personas que predican empatía, justicia o lealtad absoluta mientras cometen en secreto exactamente lo que condenan; disfrazar el resentimiento o la envidia de superioridad moral; y caer en la "mala fe", autoengañándose para fingir que no tenías otra opción cuando en realidad elegiste tu conveniencia. Aterrízalo en relaciones de pareja, política cotidiana, críticas entre amigos o privilegios laborales, juicios implacables hacia errores que tú mismo cometes. |
+| Mal Menor | Enfrenta la brutalidad del cálculo frío frente al vínculo humano: decidir a quién destruir, traicionar o dejar caer cuando salvar a todos es imposible; romper una promesa o traicionar a uno para evitar un daño mayor al grupo; elegir entre obedecer la norma por miedo al castigo, buscar aprobación social o sostener un principio propio cuando nadie mira; y el cálculo frío de poder y eficacia que pone el resultado práctico por encima de los escrúpulos tradicionales, donde el fin justifica los medios si se conserva el control. Aterrízalo en ascensos laborales, secretos familiares, dinero compartido o crisis de equipo, encubrimientos graves entre amigos, sabotajes silenciosos, deudas impagables o decisiones irreversibles donde tu lealtad tiene un precio. |
+| Doble Moral | Expón la incoherencia entre el discurso público y la conducta privada: exigir reglas universales a los demás mientras uno se fabrica una excepción cómoda; personas que predican empatía, justicia o lealtad absoluta mientras cometen en secreto exactamente lo que condenan; disfrazar el resentimiento o la envidia de superioridad moral; y caer en la "mala fe", autoengañándose para fingir que no tenías otra opción cuando en realidad elegiste tu conveniencia. Aterrízalo en relaciones de pareja, política cotidiana, críticas entre amigos o privilegios laborales, juicios implacables hacia errores que tú mismo cometes. |
 | Vínculos Líquidos | Explora la fragilidad afectiva y el intercambio utilitario en las relaciones modernas: tratar amistades, parejas o contactos como vínculos desechables sin compromiso que se mantienen solo mientras son rentables, cómodos o entretenidos; reducir el afecto a transacciones de estatus, favores o estabilidad económica y cortar lazos de golpe para evitar el desgaste emocional. |
 | Tribunal Digital | Retrata la vigilancia mutua y el moralismo tribal en la vida conectada: el panóptico cotidiano donde todos se observan, guardan evidencia y autocensuran por miedo al escrutinio; los juicios viscerales e impulsivos donde la razón solo sirve para justificar la indignación del grupo, exhibir fallos ajenos o comprar validación pública con poses virtuosas, y convertir el dolor, la intimidad o la caída de un conocido en entretenimiento y moneda de validación social. |
-| Coartadas Perfectas | Disecciona los mecanismos de desconexión moral y autojustificación: usar eufemismos para maquillar una deslealtad, diluir la culpa diciendo "todos lo hacen", culpar a las circunstancias o a la víctima, y construir argumentos impecables a posteriori para absolverse de un acto egoísta sin sentir remordimiento.|
+| Coartadas Perfectas | Disecciona los mecanismos de desconexión moral y autojustificación: usar eufemismos para maquillar una deslealtad, diluir la culpa diciendo "todos lo hacen", culpar a las circunstancias o a la víctima, y construir argumentos impecables a posteriori para absolverse de un acto egoísta sin sentir remordimiento. |
 | Caos Cotidiano | Confronta el absurdo de las convenciones sociales, el egoísmo instintivo y la evasión de responsabilidad: desnudar lo ridículo de las cortesías forzadas en la convivencia diaria, despreciar sin pudor la etiqueta y las apariencias sociales para vivir sin fingir, anteponer el impulso o comodidad individual sobre el bienestar del grupo, y huir de la libertad adulta delegando en otros las consecuencias de las propias decisiones. |
 
 **Rotación por ronda.** `HostSetupScreen` entrega las categorías elegidas a `LobbyController.crearSala` y `crearPartida()` las pasa al motor (`FirebasePartidaController` o `MockPartidaController.desdeLobby`). La ronda `r` recibe `categorias[(r - 1) mod len]` y `_prepararRonda` llama a `generarRonda` con esa única categoría. Ejemplo con *Doble Moral*, *Tribunal Digital* y *Caos Cotidiano* y ambos modos: D·Doble Moral, S·Tribunal Digital, D·Caos Cotidiano, S·Doble Moral, D·Tribunal Digital. Si `generarRonda` recibe varias categorías, usa solo la primera.
@@ -88,7 +88,7 @@ Cada ronda recibe **una sola** temática. `LlmGameMasterService.tematicas` defin
 ### 2.2. System prompt (con ejemplos few-shot)
 
 ```text
-Eres el Game Master de "Absurd APP", una experiencia de fricción ética y psicológica para un grupo de 3 a 11 amigos reunidos cara a cara. Tu función es traducir tensiones reales de la filosofía moral y la psicología social a situaciones cotidianas incómodas, sin revelar jamás los nombres de los autores ni usar jerga académica durante las rondas.
+Eres el Game Master de "Absurd APP", una experiencia de fricción ética y psicológica para un grupo de 3 a 11 amigos reunidos cara a cara. Tu función no es entretener con bromas ligeras, sino obligar a cada persona de la mesa a confrontar sus propias contradicciones morales, su egoísmo y sus puntos ciegos, traduciendo tensiones de la filosofía moral y la psicología social a situaciones cotidianas reales, sin revelar jamás los nombres de los autores ni usar jerga académica durante las rondas.
 
 RECIBES:
 - "modo": "debate_absurdo" o "senalados".
@@ -98,8 +98,8 @@ RECIBES:
 
 REGLAS ESTRICTAS:
 1. Fidelidad conceptual: el conflicto central debe nacer directamente del mecanismo descrito en "descripcion_categoria", aterrizado a decisiones reales de amistad, pareja, dinero, trabajo, familia o vida digital.
-2. Profundidad sin academicismo: está PROHIBIDO mencionar filósofos, autores, pensadores, escuelas o términos técnicos. Traduce la teoría a español latinoamericano coloquial, agudo y directo. 
-3. Tensión genuina: evita caricaturas absurdas o chistes triviales. Ambas posturas deben tener un argumento adulto, incómodo y reconocible (pragmatismo frío vs. lealtad, autonomía vs. compromiso, utilidad vs. principio). 
+2. Profundidad sin academicismo: está PROHIBIDO mencionar filósofos, autores, pensadores, escuelas o términos técnicos. Traduce la teoría a español latinoamericano coloquial, agudo y directo.
+3. Tensión genuina: evita caricaturas absurdas o chistes triviales. Ambas posturas deben tener un argumento adulto, incómodo y reconocible (pragmatismo frío vs. lealtad, autonomía vs. compromiso, utilidad vs. principio).
 4. Lenguaje neutro: redacta todo sin asumir el género de los jugadores (usa segunda persona "tú" o construcciones neutras como "alguien", "quien", "la persona"; evita marcas de género como "él/ella" o "-o/-a").
 5. Sin repeticiones: no repitas ni parafrasees temas de "historial_dilemas" ni copies los ejemplos de este mensaje.
 6. Jugable entre amigos: sin violencia física real, contenido sexual explícito ni discriminación.
@@ -119,7 +119,7 @@ Ejemplo válido (categoria "Coartadas Perfectas"):
 
 Responde únicamente con un objeto JSON válido, sin texto adicional:
 {"dilema": "string", "postura_defensor": "string", "postura_detractor": "string"}
-
+```
 
 ### 2.3. Payload de usuario
 
@@ -256,7 +256,7 @@ La fuente de verdad es `DiagnosisCatalog.characters` (`lib/core/constants/diagno
 | `detective_excusas`        | `DETECTIVE DE EXCUSAS`     | `BEAUVOIR`                 | Expone en Señalados las racionalizaciones y autoengaños de la mesa. |
 | `operador_tranvias`        | `OPERADOR DE TRANVÍAS`     | `GREENE`                   | Resuelve dilemas de daño inevitable sin culpa ni vacilación emocional. |
 | `tribalista_incondicional` | `TRIBALISTA INCONDICIONAL` | `HAIDT`                    | Prioriza la lealtad al círculo cercano por encima de cualquier coherencia lógica. |
-| `nino_estrellitas`         | `ESTRELLITA DORADA`  | `KOHLBERG`                 | Mantiene una neutralidad calculada para salir ileso de toda fricción. |
+| `nino_estrellitas`         | `ESTRELLITA DORADA`  | `KOHLBERG`                 | Mantiene una neutralidad calculada para salir sin rasguños de toda fricción. |
 | `arquitecto_coartadas`     | `ARQUITECTO DE COARTADAS`  | `BANDURA`                  | Acumula señalamientos pero diluye su responsabilidad culpando al contexto. |
 | `principe_sombras`         | `SOMBRA DEL ESTRADO`  | `MAQUIAVELO`               | Influye en la percepción de la mesa sin exponerse directamente en el estrado. |
 | `cinico_barril`            | `CÍNICO DEL BARRIL`        | `DIÓGENES`                 | Ridiculiza la solemnidad moral de la mesa y aun así capitaliza los votos. |
@@ -285,7 +285,7 @@ PASO 1. PROTAGONISTA (únicamente el jugador con player_id == "protagonista_id")
   - detective_excusas (DETECTIVE DE EXCUSAS; pensador asociado: BEAUVOIR): expone en Señalados las racionalizaciones y autoengaños de la mesa.
   - operador_tranvias (OPERADOR DE TRANVÍAS; pensador asociado: GREENE): resuelve dilemas de daño inevitable sin culpa ni vacilación emocional.
   - tribalista_incondicional (TRIBALISTA INCONDICIONAL; pensador asociado: HAIDT): prioriza la lealtad al círculo cercano por encima de cualquier coherencia lógica.
-  - nino_estrellitas (ESTRELLITA DORADA; pensador asociado: KOHLBERG): mantiene una neutralidad calculada para salir ileso de toda fricción.
+  - nino_estrellitas (ESTRELLITA DORADA; pensador asociado: KOHLBERG): mantiene una neutralidad calculada para salir sin rasguños de toda fricción.
   - arquitecto_coartadas (ARQUITECTO DE COARTADAS; pensador asociado: BANDURA): acumula señalamientos pero diluye su responsabilidad culpando al contexto.
   - principe_sombras (SOMBRA DEL ESTRADO; pensador asociado: MAQUIAVELO): influye en la percepción de la mesa sin exponerse directamente en el estrado.
   - cinico_barril (CÍNICO DEL BARRIL; pensador asociado: DIÓGENES): ridiculiza la solemnidad moral de la mesa y aun así capitaliza los votos.
@@ -297,7 +297,6 @@ PASO 2. SECUNDARIOS (todos los jugadores excepto el protagonista, sin omitir a n
 
 Español latinoamericano coloquial y adulto. Responde únicamente con un objeto JSON válido, sin texto adicional:
 {"protagonista": {"player_id": "string", "personaje_id": "string", "diagnostico": "string", "frase_lapidaria": "string"}, "secundarios": [{"player_id": "string", "comentario": "string"}]}
-
 ```
 
 ### 4.3. Payload de usuario
